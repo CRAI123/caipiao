@@ -462,9 +462,12 @@ export async function buildDigitAi({ game, label, draws, sql, llm }) {
       is7
         ? { straight }
         : { straight, group, group3 }
+    // 目标期 = 最新已开期 +1，history_end = 最新已开期：让「目标期 > 历史截止期」这条铁律可被程序核对
+    const histEnd = String(summary?.latest?.id || '')
+    const issueNext = histEnd ? String(Number(histEnd) + 1) : String(drawId)
     const auditIn = is7
-      ? { game, issue: String(drawId), pool: { straight: pool.straight } }
-      : { game, issue: String(drawId), pool: { straight: pool.straight, group: pool.group, group3: pool.group3 } }
+      ? { game, issue: issueNext, history_end: histEnd, pool: { straight: pool.straight } }
+      : { game, issue: issueNext, history_end: histEnd, pool: { straight: pool.straight, group: pool.group, group3: pool.group3 } }
     const audit = verify(auditIn, {
       ...auditOut,
       reasons: obj?.reasons && typeof obj.reasons === 'object' ? obj.reasons : {},
@@ -476,8 +479,9 @@ export async function buildDigitAi({ game, label, draws, sql, llm }) {
     const reviewAudit = audit.ok
       ? await reviewOnce(llm, {
           game,
-          issue: String(drawId),
-          history_end: String(summary?.latest?.id || ''),
+          issue: issueNext,
+          history_end: histEnd,
+          leakChecked: true,
           stats: aiInput?.stats || null,
           pool: auditIn.pool,
           previous: auditOut,
@@ -853,7 +857,7 @@ const grey = (s) => `<font color='grey'>${s}</font>`
 
 /** 推送端独立复核：只核验结构与池内约束，超时 10 秒即降级为需补数据，不阻塞推送 */
 const reviewModelOf = (llm) => llm?.llmReviewModel || 'gpt-6-sol'
-async function reviewOnce(llm, payload, budgetMs = 10000) {
+async function reviewOnce(llm, payload, budgetMs = 18000) {
   const started = Date.now()
   try {
     const call = callAi(
