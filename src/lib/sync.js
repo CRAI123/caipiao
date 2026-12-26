@@ -1,6 +1,6 @@
 // ============================================================
 // 同步与分析动作 —— 供「每日打卡」与「购彩账本」共用
-// 单条记录 → Neon upsert；单条记录 → AI 分析（结果写回记录）
+// 单条记录 → Neon upsert；单条记录 → 流水线分析（结果写回记录）
 // ============================================================
 
 import { loadSettings, isNeonReady, isLlmReady } from './settings.js'
@@ -50,7 +50,7 @@ export async function resolveLlmSettings() {
 }
 
 /**
- * 对一条记录跑 AI 分析（分析对象是整本账本，结果存档到该条记录上）。
+ * 对一条记录跑 流水线分析（分析对象是整本账本，结果存档到该条记录上）。
  * 返回带上 aiReport 与同步时间的新记录。
  */
 export async function analyzeRecord(rec, list, latestDraw) {

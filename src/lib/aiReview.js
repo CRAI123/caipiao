@@ -101,7 +101,7 @@ export function buildDigitReview(runs, draws, digitCount = 3) {
 }
 
 /**
- * 快乐8 上期复盘：AI 终选码 vs 实际开出 20 球
+ * 快乐8 上期复盘：流水线终选码 vs 实际开出 20 球
  * @param {Array} runs auditKl8Ai 返回的历史记录 [{ drawId, final, algo }]
  * @param {Array} draws 开奖数据 [{ id, nums }]
  */
@@ -138,7 +138,7 @@ export function buildKl8Review(runs, draws) {
   const oddA = actual.filter((n) => n % 2 === 1).length
 
   const headline =
-    `上期（第 ${latest.id} 期）AI 终选 ${picks.length} 码命中 ${hitNums.length} 个（随机期望 ${expected} 个）` +
+    `上期（第 ${latest.id} 期）流水线终选 ${picks.length} 码命中 ${hitNums.length} 个（随机期望 ${expected} 个）` +
     (algo.length ? `，纯算法 ${algo.length} 码命中 ${algoHits} 个` : '')
 
   const text = [
@@ -157,7 +157,7 @@ export function buildKl8Review(runs, draws) {
 }
 
 /**
- * 大乐透上期复盘：AI 终选 5 前区 2 后区 vs 实际开奖
+ * 大乐透上期复盘：流水线终选 5 前区 2 后区 vs 实际开奖
  * @param {Array} runs auditDigitAi({ game: 'dlt' }) 返回的历史记录
  * @param {Array} draws 大乐透开奖（最新在前，含 front / back）
  */
@@ -199,7 +199,7 @@ export function buildDltReview(runs, draws) {
 }
 
 /**
- * 双色球上期复盘：AI 终选 6 红 1 蓝 vs 实际开奖
+ * 双色球上期复盘：流水线终选 6 红 1 蓝 vs 实际开奖
  * @param {Array} runs auditDigitAi({ game: 'ssq' }) 返回的历史记录
  * @param {Array} draws 双色球开奖（最新在前，含 red / blue）
  */

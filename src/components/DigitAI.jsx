@@ -1,4 +1,4 @@
-// 近 100 期统计 + 算法候选池 + AI 终选（福彩3D / 排列三共用）
+// 近 100 期统计 + 算法候选池 + 流水线终选（福彩3D / 排列三共用）
 // 与快乐8一致：算法先对直选 1000 注 / 组六 120 组 / 组三 90 组打分选池，AI 只在池内终选，失败回退算法前三。
 //
 // 点击分析时：
@@ -115,7 +115,7 @@ function DigitAIInner({ draws, label = '福彩3D', game = 'fc3d', onRefreshData,
   const busyRef = useRef(false)
   const latestId = Number(draws?.[0]?.id) || 0
 
-  // 挂载时不自动从共享缓存恢复解析：结果只在用户点击「AI 分析」后展示；来了新一期回到空态
+  // 挂载时不自动从共享缓存恢复解析：结果只在用户点击「流水线分析」后展示；来了新一期回到空态
   useEffect(() => {
     setText('')
     setMeta(null)
@@ -391,12 +391,12 @@ function DigitAIInner({ draws, label = '福彩3D', game = 'fc3d', onRefreshData,
   }
 
   return (
-    <Card title={`AI 推算下期号码 · ${label}`} tag={meta?.cached ? '全站共享' : 'AI'}>
+    <Card title={`流水线推算下期号码 · ${label}`} tag={meta?.cached ? '全站共享' : 'AI'}>
       {(meta?.audit || meta?.reviewAudit) && (
         <AIAuditPanel game={game} audit={meta.audit} reviewAudit={meta.reviewAudit} input={{ play: meta.picks?.straight?.length ? 3 : undefined }} />
       )}
       <div className="predict-sub" style={{ marginTop: 2, marginBottom: 4 }}>
-        流程和快乐8一致：<b>算法先选 → AI 终选</b>。底层算法按频率 / 遗漏 / 同位转移对全盘打分
+        流程和快乐8一致：<b>算法先选 → 流水线终选</b>。底层算法按频率 / 遗漏 / 同位转移对全盘打分
         {is7
           ? '（前 6 位 0–9 + 后区 0–14），每位取前列候选交叉成 24 注候选池，由 AI 只在池内终选 5 注直选。'
           : '（直选 1000 注、组六 120 组、组三 90 组），选出候选池后由 AI 只在池内终选 3 注直选 + 2 注组六 + 1 注组三。'}
@@ -447,10 +447,10 @@ function DigitAIInner({ draws, label = '福彩3D', game = 'fc3d', onRefreshData,
 
       <div className="toolbar" style={{ marginTop: 8 }}>
         <button className={text ? 'btn-ai-ghost' : 'btn-ai-hero'} onClick={() => run()} disabled={busy}>
-          {busy ? 'AI 分析中…' : text ? '重新分析' : '✦ AI 分析'}
+          {busy ? '流水线分析中…' : text ? '重新分析' : '✦ 流水线分析'}
         </button>
         <span className="muted small">
-          4 轮 AI 分析（结构解读 → 反向质询 → 算法候选终选 → 终审校验），结果全站共享；点击会先同步最新开奖数据
+          4 轮 流水线分析（结构解读 → 反向质询 → 算法候选终选 → 终审校验），结果全站共享；点击会先同步最新开奖数据
         </span>
       </div>
 
@@ -472,7 +472,7 @@ function DigitAIInner({ draws, label = '福彩3D', game = 'fc3d', onRefreshData,
           <div className="ai-empty-mark">✦ ✦ ✦</div>
           <div className="ai-empty-title">AI 尚未分析本期</div>
           <div className="ai-empty-sub">
-            点击上方「✦ AI 分析」，4 轮分析（结构解读 → 反向质询 → 算法候选终选 → 终审校验）完成后揭晓结果
+            点击上方「✦ 流水线分析」，4 轮分析（结构解读 → 反向质询 → 算法候选终选 → 终审校验）完成后揭晓结果
           </div>
         </div>
       )}
@@ -480,7 +480,7 @@ function DigitAIInner({ draws, label = '福彩3D', game = 'fc3d', onRefreshData,
       {text && (
         <>
           <div className="predict-sub" style={{ marginTop: 12 }}>
-            {meta?.roundCount || 4} 轮 AI 分析 · {meta?.model} ·{' '}
+            {meta?.roundCount || 4} 轮 流水线分析 · {meta?.model} ·{' '}
             {meta?.at ? new Date(meta.at).toLocaleString('zh-CN') : ''}
             {meta?.cached ? ' · 本期共享解析' : ' · 本期首位生成'}
           </div>
@@ -503,8 +503,8 @@ function DigitAIInner({ draws, label = '福彩3D', game = 'fc3d', onRefreshData,
             <div style={{ marginTop: 8 }}>
               <div className="predict-sub" style={{ marginTop: 0, marginBottom: 6 }}>
                 {meta?.finalSource === 'algo'
-                  ? `⚠️ AI 终选未通过校验，已回退到算法前${is7 ? '五' : '三'}`
-                  : '✅ 算法候选 → AI 终选已完成'}
+                  ? `⚠️ 流水线终选未通过校验，已回退到算法前${is7 ? '五' : '三'}`
+                  : '✅ 算法候选 → 流水线终选已完成'}
                 {meta?.finalNote ? ` · ${meta.finalNote}` : ''}
               </div>
               {[
@@ -666,7 +666,7 @@ class DigitAIBoundary extends React.Component {
   render() {
     if (this.state.err) {
       return (
-        <Card title="AI 推算">
+        <Card title="流水线推算">
           <div className="note note-warn">
             AI 卡片渲染出错：{String(this.state.err?.message || this.state.err)}
             <br />

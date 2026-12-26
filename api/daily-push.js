@@ -56,10 +56,10 @@ export const config = { maxDuration: 60 }
 
 const CONFIG_KEY = 'daily_push_config'
 const STATUS_KEY = 'daily_push_last'
-// 上期推送记录（用于「上期中奖几个」的 AI 结果对照，算法部分直接用历史数据重算）
+// 上期推送记录（用于「上期中奖几个」的 流水线结果对照，算法部分直接用历史数据重算）
 const HISTORY_KEY = 'daily_push_history'
 const FRESH_RETRY_MS = 1500
-// AI 终选与站内共用同一套结构版本号，只有同版本的历史结果才复用
+// 流水线终选与站内共用同一套结构版本号，只有同版本的历史结果才复用
 const DIGIT_SCHEMA = 9
 export const KL8_SCHEMA = 5
 // 夜间学习批次（22:00）预生成的次日快乐8终选，14:00 推送直接复用
@@ -221,8 +221,8 @@ function buildSsq(draws, learned = null) {
 }
 
 // ============================================================
-// AI 终选：算法先选 → AI 只在候选池内终选
-// 与站内规则一致（3D / 排列三 直选 3 + 组六 2 + 组三 1；快乐8 算法 20 码 → AI 终选 6 码），
+// 流水线终选：算法先选 → AI 只在候选池内终选
+// 与站内规则一致（3D / 排列三 直选 3 + 组六 2 + 组三 1；快乐8 算法 20 码 → 流水线终选 6 码），
 // 优先复用全站共享结果，没有才现场调用一次大模型，失败一律回退算法结果。
 // ============================================================
 
@@ -290,7 +290,7 @@ function balancedFromPool(pool, n) {
 }
 
 /**
- * 把推送端算出的 3D / 排列三 AI 终选写回全站共享表（与网站同一份）。
+ * 把推送端算出的 3D / 排列三 流水线终选写回全站共享表（与网站同一份）。
  * 只覆盖「推送端自己写的」或「结构版本落后」的记录；
  * 站内用户正在分析（status='running'）或已是当前版本的真实结果时跳过，绝不覆盖。
  */
@@ -313,14 +313,14 @@ async function persistDigitRun(sql, payload) {
             )
       RETURNING draw_id`
     if (!rows.length) {
-      console.log(`[daily-push] ${payload.game} ${payload.drawId} 已有更新的站内 AI 结果，跳过回写`)
+      console.log(`[daily-push] ${payload.game} ${payload.drawId} 已有更新的站内 流水线结果，跳过回写`)
     }
   } catch (e) {
-    console.error('[daily-push] 回写 AI 结果失败：', e.message)
+    console.error('[daily-push] 回写 流水线结果失败：', e.message)
   }
 }
 
-/** 3D / 排列三 / 七星彩：算法候选池 + AI 终选（3D/排列三 3+2+1，七星彩 5 注直选），失败回退算法前几 */
+/** 3D / 排列三 / 七星彩：算法候选池 + 流水线终选（3D/排列三 3+2+1，七星彩 5 注直选），失败回退算法前几 */
 export async function buildDigitAi({ game, label, draws, sql, llm }) {
   const started = Date.now()
   const is7 = game === 'qxc'
@@ -341,7 +341,7 @@ export async function buildDigitAi({ game, label, draws, sql, llm }) {
   }
   const base = { drawId, pool, algoTop, picks: algoTop, source: 'algo', note: '', summary: '', cached: false }
 
-  // 1) 全站已有本期 AI 终选（用户点过）→ 直接复用
+  // 1) 全站已有本期 流水线终选（用户点过）→ 直接复用
   if (sql) {
     try {
       const rows = await sql`
@@ -443,7 +443,7 @@ export async function buildDigitAi({ game, label, draws, sql, llm }) {
     const missing =
       needStraight - sAi.length + (needGroup - gAi.length) + (needGroup3 - g3Ai.length)
     const note = missing
-      ? `AI 终选 ${totalNeed - missing}/${totalNeed} 注在池内，其余 ${missing} 注由算法候选补齐`
+      ? `流水线终选 ${totalNeed - missing}/${totalNeed} 注在池内，其余 ${missing} 注由算法候选补齐`
       : 'AI 已在算法候选池内完成终选'
     const summaryText = String(obj?.summary || '').slice(0, 200)
     const risk = is7
@@ -515,7 +515,7 @@ export async function buildDigitAi({ game, label, draws, sql, llm }) {
       reviewModel: reviewModelOf(llm),
     }
   } catch (e) {
-    return { ...base, note: `AI 终选失败（${e.message || e}），已回退算法前${is7 ? '五' : '三'}` }
+    return { ...base, note: `流水线终选失败（${e.message || e}），已回退算法前${is7 ? '五' : '三'}` }
   }
 }
 
@@ -540,7 +540,7 @@ function digitAlgoPicks(game, draws) {
       }
 }
 
-/** 快乐8：算法 20 码 → AI 终选 6 码，失败回退算法融合 6 码 */
+/** 快乐8：算法 20 码 → 流水线终选 6 码，失败回退算法融合 6 码 */
 export async function buildKl8Ai({ draws, built, sql, llm }) {
   if (!built?.v7) return null
   const history = draws.slice(0, 200)
@@ -864,9 +864,9 @@ async function reviewOnce(llm, payload, budgetMs = 10000) {
 // 卡片署名的模型分工（由调用方按当前配置写入，快乐8 单独一行）
 let MODEL_LINE = ''
 const KL8_MODEL_LINE =
-  '模型：GPT-6.1 Terra / GPT-6 Sol / GPT-6.3 Astra 三模型并行 · GPT-6 Sol 独立复核 · 概率由程序精确核算'
+  '多模型流水线：GPT-6.1 Terra / GPT-6 Sol / GPT-6.3 Astra 并行 · GPT-6 Sol 独立复核 · 概率由程序精确核算'
 function setModelLine(main, review) {
-  MODEL_LINE = `模型：${main}（主分析）· ${review}（独立复核）· 算法候选池约束 · 概率由程序精确核算`
+  MODEL_LINE = `多模型流水线：${main} 主分析 · ${review} 独立复核 · 号码受算法候选池约束 · 概率由程序精确核算`
 }
 
 /** 飞书卡片：一个彩种一张卡 */
@@ -880,7 +880,7 @@ function buildCard({ title, template, blocks, warning, byline }) {
       elements: [
         ...(warning ? [warning, HR] : []),
         ...blocks,
-        ...(sign ? [HR, line(grey(`🔎 ${sign}`)), line(grey('模型只提升解读一致性与可读性，不改变任何一期的中奖概率；以上数字均由程序按组合数学算出。'))] : []),
+        ...(sign ? [HR, line(grey(`🔎 ${sign}`)), line(grey('以上数字均由程序按组合数学算出；模型只做解读与复核，不改变任何一期的中奖概率。'))] : []),
         { tag: 'hr' },
         DISCLAIMER,
       ],
@@ -923,7 +923,7 @@ function buildKl8Card(kl8, ai, title, warning, hits = null) {
   })
 }
 
-/** 快乐8 AI 终审区块：算法 20 码 → AI 终选 6 码 */
+/** 快乐8 AI 终审区块：算法 20 码 → 流水线终选 6 码 */
 function kl8AiLines(ai) {
   if (!ai) return []
   const tag = ai.source === 'ai' ? 'AI 终审' : '算法融合'
@@ -937,12 +937,12 @@ function kl8AiLines(ai) {
   ].filter(Boolean)
 }
 
-/** 3D / 排列三 AI 终选区块（精简版）：算法池规模 + AI 终选 3 + 2 + 1 */
+/** 3D / 排列三 流水线终选区块（精简版）：算法池规模 + 流水线终选 3 + 2 + 1 */
 function digitAiLines(ai, digitCount = 3) {
   if (!ai) return []
   const p = ai.picks
   const is7 = digitCount === 7
-  const tag = ai.source === 'ai' ? 'AI 终选' : `算法前${is7 ? '五' : '三'}（AI 未过校验）`
+  const tag = ai.source === 'ai' ? '流水线终选' : `算法前${is7 ? '五' : '三'}（AI 未过校验）`
   const poolLine = is7
     ? `算法池 直选 ${ai.pool.straight.length} 注`
     : `算法池 ${ai.pool.straight.length}/${ai.pool.group.length}/${ai.pool.group3.length} 注（直选/组六/组三）`
@@ -1287,7 +1287,7 @@ export default async function handler(req, res) {
     const dlt = dltRes.status === 'fulfilled' && dltRes.value ? buildDlt(dltDraws, learnedOf.dlt) : null
     const ssq = ssqRes.status === 'fulfilled' && ssqRes.value ? buildSsq(ssqDraws, learnedOf.ssq) : null
 
-    // ④ AI 终选：彩种并行（优先复用站内共享结果，没有才现场调用一次大模型）
+    // ④ 流水线终选：彩种并行（优先复用站内共享结果，没有才现场调用一次大模型）
     let llm = null
     try {
       llm = await resolveLlmSettings()
@@ -1299,11 +1299,11 @@ export default async function handler(req, res) {
       try {
         return await fn()
       } catch (e) {
-        console.error('[daily-push] AI 终选失败：', e.message)
+        console.error('[daily-push] 流水线终选失败：', e.message)
         return null
       }
     }
-    // ⑤ 经验笔记生成：与 AI 终选并行；dry/only 手动调试时跳过；失败返回 null 不影响推送
+    // ⑤ 经验笔记生成：与 流水线终选并行；dry/only 手动调试时跳过；失败返回 null 不影响推送
     const notesTask =
       !isDry && !only && llm && sqlAi && scoredGames.length
         ? (async () => {

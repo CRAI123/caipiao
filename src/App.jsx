@@ -317,7 +317,7 @@ export default function App() {
 
   const refresh = useCallback(() => setTick((t) => t + 1), [])
 
-  // ---------- AI 分析前置：强制同步最新开奖数据 ----------
+  // ---------- 流水线分析前置：强制同步最新开奖数据 ----------
   const refreshDigitDraws = useCallback(async () => {
     if (lottery === 'qxc') {
       const list = await fetchQxcDraws(100)

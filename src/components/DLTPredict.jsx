@@ -55,7 +55,7 @@ const WAIT_STAGES = AI_ROUNDS.map((label, i) => ({
 }))
 const AI_SCHEMA = 9
 
-// AI 终选：算法候选池 → AI 只在池内终选 5 前区 + 2 后区，结果全站共享、每期一条记录
+// 流水线终选：算法候选池 → AI 只在池内终选 5 前区 + 2 后区，结果全站共享、每期一条记录
 function DltAiCard({ draws, pred }) {
   const [busy, setBusy] = useState(false)
   const [meta, setMeta] = useState(null)
@@ -197,12 +197,12 @@ function DltAiCard({ draws, pred }) {
   }
 
   return (
-    <Card title="AI 终选 · 大乐透" tag={meta?.cached ? '全站共享' : 'AI'}>
+    <Card title="流水线终选 · 大乐透" tag={meta?.cached ? '全站共享' : 'AI'}>
       {(meta?.audit || meta?.reviewAudit) && (
         <AIAuditPanel game="dlt" audit={meta.audit} reviewAudit={meta.reviewAudit} />
       )}
       <div className="predict-sub" style={{ marginTop: 2, marginBottom: 4 }}>
-        流程与数字彩一致：<b>算法先选 → AI 终选</b>。底层算法对 35 个前区号、12 个后区号打分，
+        流程与数字彩一致：<b>算法先选 → 流水线终选</b>。底层算法对 35 个前区号、12 个后区号打分，
         给出前区 12 个 + 后区 4 个候选池，AI 只在池内终选 5 前区 + 2 后区。
       </div>
       <div className="predict-row">
@@ -230,10 +230,10 @@ function DltAiCard({ draws, pred }) {
 
       <div className="toolbar" style={{ marginTop: 8 }}>
         <button className={picks ? 'btn-ai-ghost' : 'btn-ai-hero'} onClick={run} disabled={busy}>
-          {busy ? 'AI 分析中…' : picks ? '重新分析' : '✦ AI 分析'}
+          {busy ? '流水线分析中…' : picks ? '重新分析' : '✦ 流水线分析'}
         </button>
         <span className="muted small">
-          6 轮 AI 分析（结构解读 → 反向质询 → 前后区专项 → 候选终选 → 终审校验），结果全站共享；每期保留最后一次
+          6 轮 流水线分析（结构解读 → 反向质询 → 前后区专项 → 候选终选 → 终审校验），结果全站共享；每期保留最后一次
         </span>
       </div>
 
@@ -252,14 +252,14 @@ function DltAiCard({ draws, pred }) {
         <div className="ai-empty">
           <div className="ai-empty-mark">✦ ✦ ✦</div>
           <div className="ai-empty-title">AI 尚未分析本期</div>
-          <div className="ai-empty-sub">点击上方「✦ AI 分析」查看算法候选池内的大乐透终选结果</div>
+          <div className="ai-empty-sub">点击上方「✦ 流水线分析」查看算法候选池内的大乐透终选结果</div>
         </div>
       )}
 
       {picks && (
         <div style={{ marginTop: 10 }}>
           <div className="predict-sub" style={{ marginTop: 0, marginBottom: 6 }}>
-            {meta?.finalSource === 'algo' ? '⚠️ AI 终选未通过校验，已回退到算法候选' : '✅ 算法候选 → AI 终选已完成'}
+            {meta?.finalSource === 'algo' ? '⚠️ 流水线终选未通过校验，已回退到算法候选' : '✅ 算法候选 → 流水线终选已完成'}
             {meta?.finalNote ? ` · ${meta.finalNote}` : ''}
             {meta?.model ? ` · ${meta.model}` : ''}
             {meta?.at ? ` · ${new Date(meta.at).toLocaleString('zh-CN')}` : ''}

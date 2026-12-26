@@ -21,7 +21,7 @@ const GAMES = { fc3d: '福彩3D', pl3: '排列三', qxc: '七星彩', dlt: '大�
 // 每位彩种的号码位数：排列三 3 位（直选/组选），七星彩 7 位（前 6 位 0-9 + 后区 0-14）
 const POS_LEN = { fc3d: 3, pl3: 3, qxc: 7 }
 const maskId = (id) => (id ? `尾号${String(id).slice(-4)}` : '匿名设备')
-// 结果结构版本：v9 起 AI 结果包含四段完整分析（analysis），命中旧版会重算
+// 结果结构版本：v9 起 流水线结果包含四段完整分析（analysis），命中旧版会重算
 const SCHEMA = 9
 
 /** 某个位数对应的 JSON 输出格式说明（供模型与重试用） */
@@ -635,7 +635,7 @@ export default async function handler(req, res) {
       }
     }
 
-    // 终选收敛：AI 结果必须正好满足注数/个数且都在算法候选池内，否则回退算法候选
+    // 终选收敛：流水线结果必须正好满足注数/个数且都在算法候选池内，否则回退算法候选
     let finalSource = 'ai'
     let finalNote = ''
     if (algoPool) {
@@ -677,7 +677,7 @@ export default async function handler(req, res) {
                     : '每注直选 1/1000、组六约 1/167、组三约 1/333 不变。',
               }
         finalSource = 'algo'
-        finalNote = 'AI 终选解析失败，已回退到算法候选'
+        finalNote = '流水线终选解析失败，已回退到算法候选'
       } else if (isSsq) {
         const inRed = Math.min(restricted.red.length, needRed)
         const inBlue = restricted.blue != null ? 1 : 0
@@ -686,7 +686,7 @@ export default async function handler(req, res) {
         picks = { ...restricted, red, blue }
         const missing = needRed - inRed + (needBlue - inBlue)
         finalNote = missing
-          ? `AI 终选 ${inRed + inBlue}/${needRed + needBlue} 个号码在池内，其余 ${missing} 个由算法候选补齐`
+          ? `流水线终选 ${inRed + inBlue}/${needRed + needBlue} 个号码在池内，其余 ${missing} 个由算法候选补齐`
           : 'AI 已在算法候选池内完成终选'
       } else if (isDlt) {
         const inFront = Math.min(restricted.front.length, needFront)
@@ -696,7 +696,7 @@ export default async function handler(req, res) {
         picks = { ...restricted, front, back }
         const missing = needFront - inFront + (needBack - inBack)
         finalNote = missing
-          ? `AI 终选 ${inFront + inBack}/${needFront + needBack} 个号码在池内，其余 ${missing} 个由算法候选补齐`
+          ? `流水线终选 ${inFront + inBack}/${needFront + needBack} 个号码在池内，其余 ${missing} 个由算法候选补齐`
           : 'AI 已在算法候选池内完成终选'
       } else {
         // AI 的池内终选保留，缺的注数用算法候选池顺序补齐，避免整份作废
@@ -709,7 +709,7 @@ export default async function handler(req, res) {
         picks = { ...restricted, straight, group, group3 }
         finalSource = 'ai'
         finalNote = missing
-          ? `AI 终选 ${totalNeed - missing}/${totalNeed} 注在池内，其余 ${missing} 注由算法候选补齐`
+          ? `流水线终选 ${totalNeed - missing}/${totalNeed} 注在池内，其余 ${missing} 注由算法候选补齐`
           : 'AI 已在算法候选池内完成终选'
       }
     } else {
@@ -802,7 +802,7 @@ export default async function handler(req, res) {
         WHERE game = ${game} AND draw_id = ${id}`
     }
 
-    // 本期站内 AI 终选写入学习预测表（draw_id=目标期号，次日由 daily-push 打分）
+    // 本期站内 流水线终选写入学习预测表（draw_id=目标期号，次日由 daily-push 打分）
     try {
       if (sqlRef && picks) {
         await persistPredictions(sqlRef, game, id, [
@@ -834,6 +834,6 @@ export default async function handler(req, res) {
         /* 清理失败不阻塞报错 */
       }
     }
-    return res.status(500).json({ error: e.message || 'AI 分析失败' })
+    return res.status(500).json({ error: e.message || '流水线分析失败' })
   }
 }

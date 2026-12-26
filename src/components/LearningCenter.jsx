@@ -23,7 +23,7 @@ const SOURCE_LABEL = {
   'algo:pool': '算法候选池',
   'algo:dlt': '算法预测',
   'algo:ssq': '算法预测',
-  'ai:final': 'AI 终选',
+  'ai:final': '流水线终选',
   'ai:site': 'AI 站内',
   'mix:kl8': '混合推荐',
 }

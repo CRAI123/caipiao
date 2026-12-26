@@ -281,7 +281,7 @@ export default function FC3D({
         </div>
       )}
 
-      {/* AI 分析放在最上方，和推荐结果一起看 */}
+      {/* 流水线分析放在最上方，和推荐结果一起看 */}
       <DigitAI
         draws={draws}
         label={label}

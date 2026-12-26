@@ -1,5 +1,5 @@
 // 开奖后复盘（六彩种通用）
-// 读取已存的每期 AI 终选，用真实开奖做程序核对：命中、奖级、待核、未计入
+// 读取已存的每期 流水线终选，用真实开奖做程序核对：命中、奖级、待核、未计入
 // ⚠️ 升级后才补做的核对属于历史补算（replay），不计入事前成绩；缺开奖结果保持待核，不当成零命中
 import React, { useMemo, useState } from 'react'
 import { Card, Note } from './common.jsx'
@@ -33,7 +33,7 @@ function toDraw(game, d) {
   return null
 }
 
-/** 由 AI 终选构造 audit 的 input / output */
+/** 由 流水线终选构造 audit 的 input / output */
 function toAuditObjects(game, issue, picks) {
   if (!picks) return null
   if (game === 'kl8') {
@@ -42,7 +42,7 @@ function toAuditObjects(game, issue, picks) {
     const sorted = [...list].sort((a, b) => a - b)
     return {
       input: { game, issue, play: sorted.length, pool: sorted, stage: 'final' },
-      output: { picks: sorted, summary: '历史 AI 终选' },
+      output: { picks: sorted, summary: '历史 流水线终选' },
     }
   }
   const base = {
@@ -99,7 +99,7 @@ export default function AIPostDrawReview({ game, draws }) {
       const runs = (res?.runs || []).filter((r) => r)
       if (!runs.length) {
         setState({ rows: [], checked: 0, pending: 0, skipped: 0, tickets: 0, wins: 0, top: 0 })
-        setErr('数据库里还没有该彩种的 AI 终选记录，暂无可核对的内容。')
+        setErr('数据库里还没有该彩种的 流水线终选记录，暂无可核对的内容。')
         return
       }
       const rows = runs.slice(0, 30).map((r) => {
@@ -182,15 +182,15 @@ export default function AIPostDrawReview({ game, draws }) {
   }
 
   return (
-    <Card title={`${label} · 开奖后复盘（AI 终选）`} tag="程序核算，不虚构成交与命中率">
+    <Card title={`${label} · 开奖后复盘（流水线终选）`} tag="程序核算，不虚构成交与命中率">
       <p className="muted small">
-        读取已存的每期 AI 终选，用对应期真实开奖逐注核对命中与奖级：命中个数、是否达到奖级、中奖注数全部由程序算出。
+        读取已存的每期 流水线终选，用对应期真实开奖逐注核对命中与奖级：命中个数、是否达到奖级、中奖注数全部由程序算出。
         缺开奖结果保持「待核」，旧记录缺理由字段则标「未计入」，都不当成零命中。升级后才补做的核对属于历史补算（replay），
         不计入事前成绩；同期多注也不按多个独立期计数。金额需按官方奖额另算，这里不给收益率。
       </p>
       <div className="row-actions">
         <button className="btn-primary" onClick={run} disabled={loading}>
-          {loading ? '正在核算…' : '拉取 AI 终选并核算'}
+          {loading ? '正在核算…' : '拉取 流水线终选并核算'}
         </button>
         {state && (
           <span className="muted small">
@@ -240,7 +240,7 @@ export default function AIPostDrawReview({ game, draws }) {
             <thead>
               <tr>
                 <th>目标期</th>
-                <th>AI 终选</th>
+                <th>流水线终选</th>
                 <th>命中详情</th>
                 <th>中奖注数</th>
                 <th>结果</th>

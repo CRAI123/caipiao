@@ -43,7 +43,7 @@ export async function ensureTables(sql) {
       ai_summary text,
       created_at timestamptz NOT NULL DEFAULT now()
     )`
-  // AI 深度分析：同一期同一玩法只允许首位用户触发，结果全站共享
+  // 多模型流水线分析：同一期同一玩法只允许首位用户触发，结果全站共享
   await sql`
     CREATE TABLE IF NOT EXISTS kl8_ai_deep_runs (
       draw_id integer NOT NULL,

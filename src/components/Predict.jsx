@@ -225,14 +225,14 @@ export default function Predict({ draws, onRefreshData }) {
     }
   }
 
-  // 挂载时不自动加载 AI 解析：结果只在用户点击「AI 分析」后展示；切玩法或来了新一期都回到空态
+  // 挂载时不自动加载 AI 解析：结果只在用户点击「流水线分析」后展示；切玩法或来了新一期都回到空态
   useEffect(() => {
     setDeep(null)
     setDeepOwner('')
     setDeepErr('')
   }, [nextDrawId, play])
 
-  // 上期复盘：读取快乐8 历史 AI 终选，与最新一期实际开奖对照
+  // 上期复盘：读取快乐8 历史 流水线终选，与最新一期实际开奖对照
   useEffect(() => {
     let alive = true
     auditKl8Ai({ play })
@@ -286,7 +286,7 @@ export default function Predict({ draws, onRefreshData }) {
     URL.revokeObjectURL(a.href)
   }
 
-  /** AI 深度分析：先同步最新数据，再判断本期是否已有共享解析（每期每玩法仅首位用户可触发） */
+  /** 多模型流水线分析：先同步最新数据，再判断本期是否已有共享解析（每期每玩法仅首位用户可触发） */
   async function doDeep() {
     if (deepBusy) return
     setDeepBusy(true)
@@ -314,7 +314,7 @@ export default function Predict({ draws, onRefreshData }) {
 
       const drawId = Number(fresh[0].id) + 1
 
-      // 2. 上期复盘：重新读取历史 AI 终选，对照上期实际开奖后作为本轮提示
+      // 2. 上期复盘：重新读取历史 流水线终选，对照上期实际开奖后作为本轮提示
       let runs = kl8Audit
       try {
         const a = await auditKl8Ai({ play })
@@ -371,7 +371,7 @@ export default function Predict({ draws, onRefreshData }) {
       }
     } catch (e) {
       waitTimer?.cancel?.()
-      setDeepErr(e.message || 'AI 深度分析失败')
+      setDeepErr(e.message || '多模型流水线分析失败')
       setPhase('')
     } finally {
       setDeepBusy(false)
@@ -404,12 +404,12 @@ export default function Predict({ draws, onRefreshData }) {
           title="点击后会自动同步最新开奖数据；每期仅首位用户真实调用 AI，其他人读取共享解析"
         >
           {deepBusy
-            ? 'AI 分析中…'
+            ? '流水线分析中…'
             : deepChecking
               ? '检查本期解析…'
               : deep
                 ? '重新分析'
-                : '✦ AI 分析'}
+                : '✦ 流水线分析'}
         </button>
         {(deep?.cached || deepOwner) && (
           <button className="btn-ai-ghost" onClick={() => loadDeep({ simulate: true })} disabled={deepBusy || deepChecking}>
@@ -497,15 +497,15 @@ export default function Predict({ draws, onRefreshData }) {
           <div className="ai-empty-mark">✦ ✦ ✦</div>
           <div className="ai-empty-title">AI 尚未分析本期</div>
           <div className="ai-empty-sub">
-            点击上方「✦ AI 分析」，12 轮深度分析（3 模型 × 3 温度 + 3 次交叉复核）完成后揭晓结果
+            点击上方「✦ 流水线分析」，12 轮深度分析（3 模型 × 3 温度 + 3 次交叉复核）完成后揭晓结果
           </div>
         </div>
       )}
 
       {deep && (
         <Card
-          title={`🔬 AI 深度分析 · 第 ${deep.nextId} 期 · ${deep.stats.label}`}
-          tag={`${deep.cached ? '全站共享 · 首位生成' : '本期首位生成'} · 共 ${deep.calls} 轮 AI 分析（独立 ${deep.round1}/9 + 复核 ${deep.round2}/3）· ${(deep.elapsedMs / 1000).toFixed(1)} 秒`}
+          title={`🔬 多模型流水线分析 · 第 ${deep.nextId} 期 · ${deep.stats.label}`}
+          tag={`${deep.cached ? '全站共享 · 首位生成' : '本期首位生成'} · 共 ${deep.calls} 轮 流水线分析（独立 ${deep.round1}/9 + 复核 ${deep.round2}/3）· ${(deep.elapsedMs / 1000).toFixed(1)} 秒`}
         >
           {deep.final10?.length ? (
             <>
@@ -618,7 +618,7 @@ export default function Predict({ draws, onRefreshData }) {
             回测结论：推荐池平均命中 {deep.backtest.poolMean} 个，随机期望 {deep.backtest.poolExp} 个，z={deep.backtest.z}
             （|z| ≥ 1.96 才算 5% 显著）。{deep.backtest.significant
               ? '这一档达到显著，但连续多档检验时需警惕多重比较带来的假阳性。'
-              : '当前与随机无显著差异，说明多轮 AI 分析不产生预测优势。'}
+              : '当前与随机无显著差异，说明多轮 流水线分析不产生预测优势。'}
           </Note>
 
           <div className="predict-sub" style={{ marginTop: 14 }}>各模型给号</div>
@@ -628,7 +628,7 @@ export default function Predict({ draws, onRefreshData }) {
           </div>
 
           <div className="settings-guide" style={{ marginTop: 12 }}>
-            <b>AI 分析要点</b>
+            <b>流水线分析要点</b>
             <ul style={{ margin: '6px 0 10px 18px' }}>
               {deep.report.key_points.map((t, i) => (
                 <li key={i} className="small">{t}</li>
@@ -725,7 +725,7 @@ export default function Predict({ draws, onRefreshData }) {
         </Card>
       )}
 
-      {deepErr && <Note tone="warn">AI 深度分析失败：{deepErr}</Note>}
+      {deepErr && <Note tone="warn">多模型流水线分析失败：{deepErr}</Note>}
       {deepOwner && !deep && !deepBusy && (
         <Note tone="info">
           本期已有用户（{deepOwner}）正在分析，完成后点「刷新解析」即可查看，无需重复点击。

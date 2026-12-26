@@ -459,7 +459,7 @@ export default function Admin({ deviceId, isAdmin, onExit, onAdminStatus }) {
             </div>
             {llmMsg && <Note tone={llmMsg.tone === 'warn' ? 'warn' : 'info'}>{llmMsg.text}</Note>}
             <div className="settings-guide">
-              <b>共享机制：</b>保存在 Neon 的 <code>admin_config</code> 表中，所有已授权用户的 AI 分析都会自动使用这套配置
+              <b>共享机制：</b>保存在 Neon 的 <code>admin_config</code> 表中，所有已授权用户的 流水线分析都会自动使用这套配置
               （用户本机未自行填写时回退到此）。管理员改一次，全员生效，无需每个人单独配 Key。
               <br />
               <b>边界（已写死在提示词）：</b>AI 只分析真实账本，严禁预测号码/宣称规律/鼓励加注。

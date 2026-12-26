@@ -291,11 +291,11 @@ export default function Settings() {
           如果用了 Neon CLI，<code>neon deploy</code> 会自动把连接串写入 <code>.env.local</code>，
           构建时自动填入上方，无需手动复制。
           <br />
-          点「测试连接并建表」会自动建好账本表，之后打卡记录和 AI 分析结果都会自动同步上去。
+          点「测试连接并建表」会自动建好账本表，之后打卡记录和 流水线分析结果都会自动同步上去。
         </div>
       </Card>
 
-      <Card title="大模型（AI 分析）" tag={isLlmReady(form) ? '已配置' : '未配置'}>
+      <Card title="大模型（流水线分析）" tag={isLlmReady(form) ? '已配置' : '未配置'}>
         <div className="field-row">
           <div className="field">
             <label className="field-label">接口地址（OpenAI 兼容）</label>

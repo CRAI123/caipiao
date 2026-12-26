@@ -129,9 +129,9 @@ export default function Journal({ draws }) {
     try {
       const analyzed = await analyzeRecord(rec, list, draws[0])
       update(upsertRecord(list, analyzed))
-      setMsg({ tone: 'info', text: `${rec.date} 的 AI 分析已更新` })
+      setMsg({ tone: 'info', text: `${rec.date} 的 流水线分析已更新` })
     } catch (e) {
-      setMsg({ tone: 'warn', text: `AI 分析失败：${e.message}` })
+      setMsg({ tone: 'warn', text: `流水线分析失败：${e.message}` })
     } finally {
       setBusy(false)
     }
@@ -458,7 +458,7 @@ export default function Journal({ draws }) {
       </Card>
 
       {aiReports.length > 0 && (
-        <Card title="AI 分析报告历史" tag={`${aiReports.length} 份`}>
+        <Card title="流水线分析报告历史" tag={`${aiReports.length} 份`}>
           {aiReports.map((r) => (
             <div key={`${r.lottery}-${r.date}`} className="ai-report">
               <div className="ai-report-head">

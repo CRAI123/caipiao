@@ -142,7 +142,7 @@ export default async function handler(req, res) {
     }
     const hasLlm = Boolean(llm?.llmKey)
 
-    // 预生成次日 AI 终选（14:00 推送直接读缓存）与经验笔记并行跑，避免夜间批次超时
+    // 预生成次日 流水线终选（14:00 推送直接读缓存）与经验笔记并行跑，避免夜间批次超时
     const prewarmTask = hasLlm ? prewarmNext(llm, sql, drawMap, afterOf) : Promise.resolve(null)
 
     const adviceGames = scoredGames.length ? scoredGames : req.query?.advice === '1' ? GAMES : []
@@ -387,7 +387,7 @@ async function generateAdvice(llm, sql, learning) {
   }
 }
 
-/** 预生成次日 AI 终选（14:00 推送直接读缓存）；任何失败都静默降级，不影响学习主流程 */
+/** 预生成次日 流水线终选（14:00 推送直接读缓存）；任何失败都静默降级，不影响学习主流程 */
 async function prewarmNext(llm, sql, drawMap, afterOf) {
   const out = { kl8: null, fc3d: null, pl3: null, qxc: null }
   const failed = {}
@@ -511,7 +511,7 @@ function buildLearningCard({ dateText, learning, beforeOf, afterOf, note, advice
   const prewarmFailed = prewarm?.failed ? Object.keys(prewarm.failed).map((g) => GAME_LABEL[g] || g) : []
   const prewarmLine = prewarmed.length
     ? line(
-        `${grey('次日 AI 终选已预生成：')}${prewarmed.map((g) => GAME_LABEL[g]).join('、')}${grey('（14:00 推送直接复用）')}`,
+        `${grey('次日 流水线终选已预生成：')}${prewarmed.map((g) => GAME_LABEL[g]).join('、')}${grey('（14:00 推送直接复用）')}`,
       )
     : null
   const prewarmFailLine = prewarmFailed.length
