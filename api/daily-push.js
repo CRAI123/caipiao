@@ -23,7 +23,7 @@ import { fetchSsqDraws } from './_lib/ssq.js'
 import { resolveLlmSettings, callAi } from './_lib/ai.js'
 import { REVIEW_PROMPT } from '../src/lib/aiReviewKit/prompts.js'
 import { verify } from '../src/lib/aiReviewKit/audit.js'
-import { parseReview } from '../src/lib/aiReviewKit/index.js'
+import { parseReview, parseJsonLoose } from '../src/lib/aiReviewKit/index.js'
 import { scoreBalls, pickBalanced, BALL_MAX, comb } from '../src/lib/stats.js'
 import { v7Recommend } from '../src/lib/kl8V7.js'
 import { KL8_PLAY, KL8_PLAY_LABEL } from '../src/lib/kl8Math.js'
@@ -386,18 +386,25 @@ export async function buildDigitAi({ game, label, draws, sql, llm }) {
           `${user.content}${notesBlock}\n\n` +
           '只输出一个 JSON 对象，不要解释文字、不要代码块围栏：' +
           (is7
-            ? '{"straight":["7 2 4 7 6 3 14","1 9 3 5 2 8 12"],"reasons":{"7 2 4 7 6 3 14":"一句话依据"},"summary":"60 字内","risk":"一句风险提示"}。' +
-              'straight 必须正好 5 个，每注 7 位（前 6 位 0-9，后区 0-14，用空格分隔），且都只能来自上面给出的候选池。'
+            ? '{"straight":["7 2 4 7 6 3 14","1 9 3 5 2 8 12","3 0 8 4 9 1 6","5 5 2 7 0 8 11","0 6 1 3 4 7 9"],' +
+                '"reasons":{"7 2 4 7 6 3 14":"理由","1 9 3 5 2 8 12":"理由","3 0 8 4 9 1 6":"理由","5 5 2 7 0 8 11":"理由","0 6 1 3 4 7 9":"理由"},' +
+                '"analysis":"不少于20字的结构分析","summary":"60 字内","risk":"一句风险提示"}。' +
+              'straight 必须正好 5 个，每注 7 位（前 6 位 0-9，后区 0-14，用空格分隔），且都只能来自上面给出的候选池。' +
+              'reasons 必须为这 5 注逐注给出理由（键与号码字符串完全一致，不能只给一个），analysis / summary / risk 都必须非空。'
             : '{"straight":["123","456","789"],"group":["135","246"],"group3":["112"],' +
-                '"reasons":{"123":"一句话依据"},"summary":"60 字内","risk":"一句风险提示"}。' +
-                'straight 必须正好 3 个、group 正好 2 个、group3 正好 1 个，且都只能来自上面给出的候选池。'),
+                '"reasons":{"123":"理由","456":"理由","789":"理由","135":"理由","246":"理由","112":"理由"},' +
+                '"analysis":"不少于20字的结构分析","summary":"60 字内","risk":"一句风险提示"}。' +
+                'straight 必须正好 3 个、group 正好 2 个、group3 正好 1 个，且都只能来自上面给出的候选池。' +
+                'reasons 必须为这 6 注逐注给出理由（键与号码字符串完全一致，不能只给一个），analysis / summary / risk 都必须非空。'),
       },
     ]
     const raw = await withTimeout(
-      callAi(llm, messages, { maxTokens: 900, temperature: 0.3 }),
+      callAi(llm, messages, { maxTokens: 1600, temperature: 0.3 }),
       AI_TIMEOUT_MS,
     )
-    const obj = extractJson(raw)
+    let obj = extractJson(raw)
+    if (obj && !is7 && !(Array.isArray(obj.straight) && Array.isArray(obj.group) && Array.isArray(obj.group3))) obj = null
+    if (obj && is7 && !Array.isArray(obj.straight)) obj = null
     if (!obj) return { ...base, note: `AI 输出无法解析，已回退算法前${is7 ? '五' : '三'}` }
     const takeQxc = (arr, max) => {
       const out = []
@@ -450,6 +457,41 @@ export async function buildDigitAi({ game, label, draws, sql, llm }) {
       ? '每注直选 1/15000000 不变，一、二等奖为浮动奖金。'
       : '每注直选 1/1000、组六约 1/167、组三约 1/333 不变。'
     // 独立复核（复核模型，10 秒预算）：结论随结果一起入库，站内与飞书都以它为准
+    // 修补说明字段：模型常只给号码，缺 reasons/analysis/summary/risk 时补一次（号码不动）
+    const tickets = is7 ? straight : [...straight, ...group, ...group3]
+    const hasNote =
+      obj?.reasons &&
+      typeof obj.reasons === 'object' &&
+      tickets.every((t) => typeof obj.reasons[t] === 'string' && obj.reasons[t].trim()) &&
+      String(obj?.analysis || '').trim() &&
+      String(obj?.summary || '').trim() &&
+      String(obj?.risk || '').trim()
+    if (!hasNote) {
+      try {
+        const repairText = await callAi(
+          llm,
+          [
+            {
+              role: 'system',
+              content:
+                '你是数据核对助手。号码已经定好，不要修改、不要新增号码，只补说明字段。只输出一个 JSON 对象：{"reasons":{"<每个号码>":"不超过40字理由"},"analysis":"不少于20字","summary":"不超过60字","risk":"不少于10字"}',
+            },
+            {
+              role: 'user',
+              content: `彩种：${label}
+已定号码（reasons 的键必须逐字使用这些）：${tickets.join('、')}
+请补齐四个说明字段。`,
+            },
+          ],
+          { maxTokens: 900, temperature: 0 },
+        )
+        const patch = parseJsonLoose(repairText)
+        if (patch) obj = { ...(obj || {}), ...patch }
+      } catch {
+        /* 修补失败就按缺字段处理 */
+      }
+    }
+
     const auditOut =
       is7
         ? { straight }
@@ -460,17 +502,25 @@ export async function buildDigitAi({ game, label, draws, sql, llm }) {
     const audit = verify(auditIn, {
       ...auditOut,
       reasons: obj?.reasons && typeof obj.reasons === 'object' ? obj.reasons : {},
-      analysis: String(obj?.analysis || ''),
-      summary: summaryText,
+      analysis: String(obj?.analysis || '').slice(0, 400),
+      summary: summaryText.slice(0, 80),
       risk,
     })
-    const reviewAudit = await reviewOnce(llm, {
-      game,
-      issue: String(drawId),
-      pool: auditIn.pool,
-      previous: auditOut,
-      audit,
-    })
+    const reviewAudit = audit.ok
+      ? await reviewOnce(llm, {
+          game,
+          issue: String(drawId),
+          pool: auditIn.pool,
+          previous: auditOut,
+          audit,
+        })
+      : {
+          verdict: 'NEED_DATA',
+          errors: [{ field: 'audit', reason: String(audit.error || '本地结构校验未通过') }],
+          note: '说明字段缺失或结构不合规，未提交复核',
+          model: reviewModelOf(llm),
+          elapsedMs: 0,
+        }
 
     // 写回共享表：14:00 推送算一次，站内用户当天直接复用
     await persistDigitRun(sql, {
