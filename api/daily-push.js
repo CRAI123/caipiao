@@ -28,6 +28,7 @@ import { scoreBalls, pickBalanced, BALL_MAX, comb } from '../src/lib/stats.js'
 import { v7Recommend } from '../src/lib/kl8V7.js'
 import { KL8_PLAY, KL8_PLAY_LABEL } from '../src/lib/kl8Math.js'
 import {
+  auditInputOf,
   summarizeDigit,
   digitCandidatePool,
   buildDigitMessages,
@@ -471,10 +472,13 @@ export async function buildDigitAi({ game, label, draws, sql, llm }) {
       summary: summaryText.slice(0, 80),
       risk,
     })
+    const aiInput = auditInputOf(summary, label)
     const reviewAudit = audit.ok
       ? await reviewOnce(llm, {
           game,
           issue: String(drawId),
+          history_end: String(summary?.latest?.id || ''),
+          stats: aiInput?.stats || null,
           pool: auditIn.pool,
           previous: auditOut,
           audit,

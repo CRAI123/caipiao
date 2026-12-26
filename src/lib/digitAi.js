@@ -292,7 +292,7 @@ const SYSTEM_PROMPT = `你是「研彩室」专业福彩3D/排列三数据分析
 /** 组装 messages（纯函数，便于离线校验）；硬性规则：不含任何往期 AI 生成内容 */
 
 /** 把统计摘要整理成提示词要求的 JSON 输入（game/issue/history_end/stats/pool） */
-function auditInputOf(s, label) {
+export function auditInputOf(s, label) {
   const fmt = (x) => (Array.isArray(x?.num) ? x.num.join('') : String(x?.num ?? x))
   const uniq = (a) => [...new Set(a.filter((v) => /^\d{3}$/.test(v)))]
   const rank = rankDigitCandidates(s) || {}
