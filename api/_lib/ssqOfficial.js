@@ -28,9 +28,10 @@ export function toDrawId(issue5) {
   return Number.isInteger(n) ? 2000000 + n : null
 }
 
-/** 7 位期号 → 5 位期号（2026133 → 26133） */
+/** 期号 → 5 位期号（2026133 → 26133；本身就是 26133 时保持原样） */
 export function toIssue5(drawId) {
-  return String(drawId).slice(2)
+  const s = String(drawId)
+  return s.length > 5 ? s.slice(2) : s
 }
 
 /** 解析 500 历史数据表格（传 GBK 解码后的 HTML） */

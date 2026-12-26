@@ -1,5 +1,6 @@
 // ============================================================
-// 双色球 数据抓取 —— 通过本站 /api/ssq-proxy 转发开奖数据
+// 双色球 数据抓取 —— 通过本站 /api/dlt-proxy?game=ssq 转发开奖数据
+// （与服务端大乐透共用同一个 Serverless 函数，控制函数总数上限）
 // 每期：6 个红球（01-33）+ 1 个蓝球（01-16）
 // ============================================================
 
@@ -22,7 +23,7 @@ function normalize(d) {
  * 返回 { id, date, red: [6], blue } 数组，最新在前。
  */
 export async function fetchSsqDraws(count = 100) {
-  const url = `${apiBase()}/api/ssq-proxy?count=${count}`
+  const url = `${apiBase()}/api/dlt-proxy?game=ssq&count=${count}`
 
   let res
   try {

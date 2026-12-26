@@ -42,6 +42,7 @@ const LOTTERIES = [
   { name: '排列三', en: 'PL3', note: '三位数 · 分位研究', mark: 'P3' },
   { name: '七星彩', en: 'QXC', note: '七位数 · 前 6 位 + 后区', mark: 'Q7' },
   { name: '大乐透', en: 'DLT', note: '前区 + 后区 · 结构分析', mark: '透' },
+  { name: '双色球', en: 'SSQ', note: '红球 + 蓝球 · 结构分析', mark: '双' },
 ]
 
 function Arrow() {
@@ -275,13 +276,13 @@ export default function LandingPage() {
 
         <section className="lottery-section landing-container" id="lotteries">
           <div className="lottery-copy">
-            <p className="landing-eyebrow"><span />FIVE GAMES, ONE WORKSPACE</p>
-            <h2>五种彩种，<br />一套清晰的研究路径</h2>
+            <p className="landing-eyebrow"><span />SIX GAMES, ONE WORKSPACE</p>
+            <h2>六种彩种，<br />一套清晰的研究路径</h2>
             <p>不同玩法有各自的数据结构，不需要在多个网站和表格之间来回切换。选择彩种，就进入对应的统计视图。</p>
             <a href="/app">选择彩种，开始研究 <Arrow /></a>
           </div>
           <div className="lottery-list">
-            <div className="lottery-list-head"><span>研彩室 · 彩种目录</span><b className="mono">05 GAMES</b></div>
+            <div className="lottery-list-head"><span>研彩室 · 彩种目录</span><b className="mono">06 GAMES</b></div>
             {LOTTERIES.map((lottery, index) => (
               <a href="/app" className="lottery-row" key={lottery.name} aria-label={`进入研彩室研究${lottery.name}`}>
                 <span className="lottery-number mono">0{index + 1}</span>

@@ -111,16 +111,16 @@ export default function SSQCrowding({ draws = [] }) {
   // 组合热度检测：复用上面已选的 6 个红球，实时计算分数 / 百分位 / 分摊指数
   const hot = useMemo(() => {
     if (red.length !== 6) return null
-    const { score, base, factors } = comboPopularity(red, { maxNum: 33, prevNums })
-    const percentile = popularityPercentile(score, { maxNum: 33, samples: 3000, prevNums })
+    const { score, base, factors } = comboPopularity(red, { maxNum: 33, pick: 6, prevNums })
+    const percentile = popularityPercentile(score, { maxNum: 33, pick: 6, samples: 3000, prevNums })
     return { score, base, factors, percentile, split: splitIndex(percentile), ...verdictOf(percentile) }
   }, [red, prevNums])
 
   // 冷门组合推荐：固定种子采样 8000 组，按热度升序取前 5，必含锁定胆码
   const cold = useMemo(() => {
-    return recommendColdCombos({ lock: locks, maxNum: 33, samples: 8000, prevNums, top: 5 }).map(
+    return recommendColdCombos({ lock: locks, maxNum: 33, pick: 6, samples: 8000, prevNums, top: 5 }).map(
       (row) => {
-        const percentile = popularityPercentile(row.score, { maxNum: 33, samples: 3000, prevNums })
+        const percentile = popularityPercentile(row.score, { maxNum: 33, pick: 6, samples: 3000, prevNums })
         return { ...row, percentile, split: splitIndex(percentile) }
       },
     )

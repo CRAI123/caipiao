@@ -231,6 +231,7 @@ export async function getDailyPushConfig(sql) {
       fc3d: obj.fc3d !== false,
       pl3: obj.pl3 !== false,
       dlt: obj.dlt !== false,
+      ssq: obj.ssq !== false,
     }
   } catch {
     return null
@@ -238,7 +239,7 @@ export async function getDailyPushConfig(sql) {
 }
 
 /** 保存每日推送配置 */
-export async function setDailyPushConfig(sql, { webhook, secret, kl8, fc3d, pl3, dlt }) {
+export async function setDailyPushConfig(sql, { webhook, secret, kl8, fc3d, pl3, qxc, dlt, ssq }) {
   const payload = JSON.stringify({
     webhook: String(webhook || '').trim(),
     secret: String(secret || '').trim(),
@@ -246,6 +247,7 @@ export async function setDailyPushConfig(sql, { webhook, secret, kl8, fc3d, pl3,
     fc3d: fc3d !== false,
     pl3: pl3 !== false,
     dlt: dlt !== false,
+    ssq: ssq !== false,
   })
   await writeConfig(sql, PUSH_CONFIG_KEY, payload)
 }

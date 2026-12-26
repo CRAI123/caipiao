@@ -59,7 +59,8 @@ async function fromCwl(count) {
       const blue = Number(r.blue)
       if (red.length !== 6 || !Number.isInteger(blue)) return null
       return {
-        id: Number(r.code),
+        // 福彩官网期号是 7 位（2026129），统一成站内使用的 5 位期号，避免与 500 源混用
+        id: Number(String(r.code).slice(2)),
         date: String(r.date || '').slice(0, 10) || null,
         red: [...red].sort((x, y) => x - y),
         blue,

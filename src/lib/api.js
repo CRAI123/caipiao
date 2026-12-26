@@ -121,3 +121,16 @@ export async function syncDltOfficial() {
     body: JSON.stringify({ action: 'backfill' }),
   })
 }
+
+/** 双色球避挤：官方销售/中奖注数校准的购买偏好（只影响奖金分摊，不影响中奖概率） */
+export async function getSsqCrowding(issue) {
+  return apiFetch(`/api/dlt-proxy?game=ssq&crowding=1${issue ? `&issue=${encodeURIComponent(issue)}` : ''}`)
+}
+
+/** 回补双色球官方历史销售/中奖注数并重拟合偏好（幂等，首次初始化用） */
+export async function syncSsqOfficial() {
+  return apiFetch('/api/dlt-proxy?game=ssq&crowding=1', {
+    method: 'POST',
+    body: JSON.stringify({ action: 'backfill' }),
+  })
+}

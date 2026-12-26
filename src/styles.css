@@ -156,7 +156,7 @@ body {
   position: absolute;
   top: 3px;
   bottom: 3px;
-  width: calc(20% - 2px);
+  width: calc(100% / 6 - 2px);
   background: var(--red);
   border-radius: 4px;
   transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
@@ -167,7 +167,7 @@ body {
 .lottery-indicator.pl3 { transform: translateX(200%); }
 .lottery-indicator.qxc { transform: translateX(300%); }
 .lottery-indicator.dlt { transform: translateX(400%); }
-.lottery-indicator.ssq { transform: translateX(400%); }
+.lottery-indicator.ssq { transform: translateX(500%); }
 
 /* ---------- 福彩3D 板块 ---------- */
 .fc3d { max-width: 1180px; margin: 0 auto; padding: 0 24px 40px; }

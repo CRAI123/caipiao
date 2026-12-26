@@ -11,6 +11,7 @@ import { fetchFc3dDraws } from './_lib/fc3d.js'
 import { fetchPl3Draws } from './_lib/pl3.js'
 import { fetchQxcDraws } from './_lib/qxc.js'
 import { fetchDltDraws } from './_lib/dlt.js'
+import { fetchSsqDraws } from './_lib/ssq.js'
 import { resolveLlmSettings, callAi } from './_lib/ai.js'
 import { prizeFor } from '../src/lib/stats.js'
 import { applyCors } from './_lib/http.js'
@@ -23,18 +24,20 @@ import {
 import { loadFeishuTarget, sendFeishuCard } from './_lib/feishu.js'
 import { buildKl8, buildKl8Ai, buildDigitAi, KL8_SCHEMA } from './daily-push.js'
 import { syncOfficialDlt, toIssue5 } from './_lib/dltOfficial.js'
+import { syncOfficialSsq } from './_lib/ssqOfficial.js'
 import { KL8_PLAY, KL8_PLAY_LABEL } from '../src/lib/kl8Math.js'
 
 export const config = { maxDuration: 60 }
 
 const PLAY = KL8_PLAY // 快乐8 默认玩法：选六（与每日推送同口径）
-const GAMES = ['kl8', 'fc3d', 'pl3', 'qxc', 'dlt']
+const GAMES = ['kl8', 'fc3d', 'pl3', 'qxc', 'dlt', 'ssq']
 const GAME_LABEL = {
   kl8: '快乐8',
   fc3d: '福彩3D',
   pl3: '排列三',
   qxc: '七星彩',
   dlt: '大乐透',
+  ssq: '双色球',
 }
 
 export default async function handler(req, res) {
@@ -59,12 +62,13 @@ export default async function handler(req, res) {
       fn(100)
         .then((r) => (Array.isArray(r) ? r : Array.isArray(r?.draws) ? r.draws : []))
         .catch(() => [])
-    const [kl8Draws, fc3dDraws, pl3Draws, qxcDraws, dltDraws] = await Promise.all([
+    const [kl8Draws, fc3dDraws, pl3Draws, qxcDraws, dltDraws, ssqDraws] = await Promise.all([
       safeFetch(fetchKl8Draws),
       safeFetch(fetchFc3dDraws),
       safeFetch(fetchPl3Draws),
       safeFetch(fetchQxcDraws),
       safeFetch(fetchDltDraws),
+      safeFetch(fetchSsqDraws),
     ])
     const drawMap = {
       kl8: kl8Draws,
@@ -72,12 +76,21 @@ export default async function handler(req, res) {
       pl3: pl3Draws,
       qxc: qxcDraws,
       dlt: dltDraws,
+      ssq: ssqDraws,
     }
 
     // 快乐8 当期复盘提前并发（不依赖学习结果），否则串在末尾容易把整轮拖过 60s 上限
     const reviewTask = kl8Draws[0]
       ? reviewKl8(sql, kl8Draws[0]).catch((e) => ({ skipped: true, error: String(e?.message || e) }))
       : Promise.resolve({ skipped: true, reason: 'no_data' })
+
+    // 双色球官方销售/中奖注数同步（避挤模型的数据源；失败不影响夜间学习）
+    const officialSsqTask = ssqDraws[0]
+      ? syncOfficialSsq(sql, {
+          start: toIssue5(ssqDraws[0].id),
+          end: toIssue5(ssqDraws[0].id),
+        }).catch(() => null)
+      : Promise.resolve(null)
 
     // 大乐透官方销售/中奖注数同步（避挤模型的数据源；失败不影响夜间学习）
     const officialTask = dltDraws[0]
@@ -161,6 +174,7 @@ export default async function handler(req, res) {
     ])
     // 官方数据同步不参与报告内容，超时就先放弃（接口端可手动回补）
     await withTimeout(officialTask, 8000)
+    await withTimeout(officialSsqTask, 8000)
     // 5. 飞书夜间学习报告（含 AI 改善建议）
     const card = buildLearningCard({
       dateText: beijingDateText(),
@@ -254,6 +268,8 @@ const FAM_LABEL = {
   windows: '窗口',
   frontSignals: '前区信号',
   backSignals: '后区信号',
+  redSignals: '红球信号',
+  blueSignals: '蓝球信号',
 }
 
 /** 某彩种当前权重摘要（冷启动返回空） */
@@ -293,7 +309,7 @@ function ruleAdvice(learning, afterOf) {
         }
       }
     } else {
-      for (const k of ['model', 'temp', 'frontSignals', 'backSignals']) {
+      for (const k of ['model', 'temp', 'frontSignals', 'backSignals', 'redSignals', 'blueSignals']) {
         const w = st?.[k]?.weights
         if (!Array.isArray(w) || w.length < 3) continue
         const max = Math.max(...w)

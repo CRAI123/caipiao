@@ -1,13 +1,13 @@
 // ============================================================
 // 每日推荐推送 —— Vercel Cron（14:00 Asia/Shanghai = 06:00 UTC）
-// 计算快乐8 / 福彩3D / 排列三 / 七星彩 / 大乐透 下期参考号码，推送到飞书自定义机器人 Webhook。
+// 计算快乐8 / 福彩3D / 排列三 / 七星彩 / 大乐透 / 双色球 下期参考号码，推送到飞书自定义机器人 Webhook。
 // 每个彩种都走站内当前最强算法，卡片标题里标明档位：排列三 = v4 技术指标；七星彩 = v3 Pro（9 专家 Hedge 权重 + 结构约束）。
 //
 // 配置来源（优先数据库）：
 //   1) Neon admin_config 表 key = 'daily_push_config'
 //      value = {"webhook":"https://open.feishu.cn/open-apis/bot/v2/hook/xxx",
 //               "secret":"（可选，机器人开启签名校验时必填）",
-//               "kl8":true,"fc3d":true,"pl3":true,"qxc":true,"dlt":true}
+//               "kl8":true,"fc3d":true,"pl3":true,"qxc":true,"dlt":true,"ssq":true}
 //   2) 环境变量 FEISHU_WEBHOOK_URL / FEISHU_WEBHOOK_SECRET
 //
 // 手动触发：GET /api/daily-push?test=1
@@ -19,6 +19,7 @@ import { fetchFc3dDraws } from './_lib/fc3d.js'
 import { fetchPl3Draws } from './_lib/pl3.js'
 import { fetchQxcDraws } from './_lib/qxc.js'
 import { fetchDltDraws } from './_lib/dlt.js'
+import { fetchSsqDraws } from './_lib/ssq.js'
 import { resolveLlmSettings, callAi } from './_lib/ai.js'
 import { scoreBalls, pickBalanced, BALL_MAX, comb } from '../src/lib/stats.js'
 import { v7Recommend } from '../src/lib/kl8V7.js'
@@ -35,6 +36,7 @@ import { predictFC3Dv2 } from '../src/lib/fc3dPredict.js'
 import { predictFC3Dv4 } from '../src/lib/pl3Predict.js'
 import { predictQXC } from '../src/lib/qxcPredict.js'
 import { predictDLT } from '../src/lib/dltPredict.js'
+import { predictSSQ } from '../src/lib/ssqPredict.js'
 import { applyCors } from './_lib/http.js'
 import {
   loadLearning,
@@ -120,6 +122,7 @@ async function loadConfig() {
     pl3: cfg.pl3 !== false,
     qxc: cfg.qxc !== false,
     dlt: cfg.dlt !== false,
+    ssq: cfg.ssq !== false,
   }
 }
 
@@ -198,6 +201,18 @@ function buildDlt(draws, learned = null) {
     if (Array.isArray(learned.backSignals?.weights)) opts.backWeightsOverride = learned.backSignals.weights
   }
   const p = predictDLT(draws, opts)
+  if (!p) return null
+  return { latest: draws[0], pred: p }
+}
+
+/** 双色球：红球结构评分枚举 + 蓝球周期/振荡评分 */
+function buildSsq(draws, learned = null) {
+  const opts = {}
+  if (learned && !learned.coldStart) {
+    if (Array.isArray(learned.redSignals?.weights)) opts.redWeightsOverride = learned.redSignals.weights
+    if (Array.isArray(learned.blueSignals?.weights)) opts.blueWeightsOverride = learned.blueSignals.weights
+  }
+  const p = predictSSQ(draws, opts)
   if (!p) return null
   return { latest: draws[0], pred: p }
 }
@@ -692,6 +707,19 @@ function digitAlgoPrev(draws, game = 'fc3d') {
   return h ? { drawId: Number(latest.id), ...h } : null
 }
 
+function ssqAlgoPrev(draws) {
+  const latest = draws?.[0]
+  const hist = draws?.slice(1) || []
+  if (!latest || hist.length < 10) return null
+  const p = predictSSQ(hist)
+  if (!p) return null
+  return {
+    drawId: Number(latest.id),
+    red: p.red.filter((n) => latest.red.includes(n)).length,
+    blue: p.blue === latest.blue,
+  }
+}
+
 function dltAlgoPrev(draws) {
   const latest = draws?.[0]
   const hist = draws?.slice(1) || []
@@ -954,6 +982,40 @@ function buildDltCard(dlt, title, warning, hits = null) {
   })
 }
 
+/** 双色球卡：绿头，6 红 + 1 蓝 + 结构 + 覆盖档位 */
+function buildSsqCard(ssq, title, warning, hits = null) {
+  const p = ssq.pred
+  const s = p.structure
+  const tiers = p.tiers || []
+  const firstPrize = 17721088 // C(33,6) × 16
+  return buildCard({
+    title,
+    template: 'green',
+    warning,
+    blocks: [
+      line(`上期开奖：红 ${grey(ssq.latest.red.map(pad).join(' '))}　蓝 ${grey(pad(ssq.latest.blue))}`),
+      line(`**概率** 一等奖 1/${firstPrize.toLocaleString('en-US')}（红球 6/33 + 蓝球 1/16）`),
+      hits
+        ? line(`**上期命中**（第 ${hits.drawId} 期）：红球 ${hits.red}/6 · 蓝球 ${hits.blue ? '命中' : '未中'}`)
+        : line(grey('上期命中：暂无上期推荐记录，下次推送起显示')),
+      HR,
+      line(`**推荐 6 红**\n<font color='red'>${p.red.map(pad).join(' ')}</font>`),
+      line(`**推荐蓝球** <font color='red'>${pad(p.blue)}</font>　备选 ${p.blueBackups.map(pad).join(' ')}`),
+      HR,
+      line(
+        `和值 ${s.sum}　跨度 ${s.span}　三区 ${s.zone3.join(':')}　大小 ${s.big}:${s.small}　奇偶 ${s.odd}:${s.even}`,
+      ),
+      line(`杀红 ${grey(p.kill.map(pad).join(' '))}`),
+      HR,
+      line(
+        `**覆盖档位** ${tiers
+          .map((t) => `${t.cover}码 ${t.expectHits}个/${t.cost}元`)
+          .join('　')}`,
+      ),
+    ],
+  })
+}
+
 /** 飞书自定义机器人签名：以 "timestamp\\nsecret" 为密钥，对空串做 HMAC-SHA256 */
 function feishuSign(secret, timestamp) {
   if (!secret) return {}
@@ -1001,16 +1063,17 @@ export default async function handler(req, res) {
     // 机器人查询用：only 只算单个彩种；dry=1 只返回卡片内容，不往群里发
     const only = String(req.query?.only || '').trim()
     if (only) {
-      for (const k of ['kl8', 'fc3d', 'pl3', 'qxc', 'dlt']) if (k !== only) cfg[k] = false
+      for (const k of ['kl8', 'fc3d', 'pl3', 'qxc', 'dlt', 'ssq']) if (k !== only) cfg[k] = false
     }
 
     // 并行走六个数据源，单个失败不影响其它
-    let [kl8Res, fc3dRes, pl3Res, qxcRes, dltRes] = await Promise.allSettled([
+    let [kl8Res, fc3dRes, pl3Res, qxcRes, dltRes, ssqRes] = await Promise.allSettled([
       cfg.kl8 ? fetchKl8Draws(100) : Promise.resolve(null),
       cfg.fc3d ? fetchFc3dDraws(100) : Promise.resolve(null),
       cfg.pl3 ? fetchPl3Draws(100) : Promise.resolve(null),
       cfg.qxc ? fetchQxcDraws(100) : Promise.resolve(null),
       cfg.dlt ? fetchDltDraws(100) : Promise.resolve(null),
+      cfg.ssq ? fetchSsqDraws(100) : Promise.resolve(null),
     ])
 
     // 数据源偶发缓存：抓到的最新一期还停在旧日期时，等 1.5 秒补抓一次（四路并行，不叠加耗时）
@@ -1028,12 +1091,13 @@ export default async function handler(req, res) {
       // 补抓没变新就保留原结果，至少还能发出去
       return retried?.length ? again : r
     }
-    ;[kl8Res, fc3dRes, pl3Res, qxcRes, dltRes] = await Promise.all([
+    ;[kl8Res, fc3dRes, pl3Res, qxcRes, dltRes, ssqRes] = await Promise.all([
       refetchIfStale(kl8Res, cfg.kl8, fetchKl8Draws),
       refetchIfStale(fc3dRes, cfg.fc3d, fetchFc3dDraws),
       refetchIfStale(pl3Res, cfg.pl3, fetchPl3Draws),
       refetchIfStale(qxcRes, cfg.qxc, fetchQxcDraws),
       refetchIfStale(dltRes, cfg.dlt, fetchDltDraws, 4),
+      refetchIfStale(ssqRes, cfg.ssq, fetchSsqDraws, 4),
     ])
 
     // ── 学习循环 / AI 共享缓存共用的数据库（提前到打分步骤之前获取） ──
@@ -1053,6 +1117,7 @@ export default async function handler(req, res) {
     const pl3Draws = drawsOf(pl3Res)
     const qxcDraws = drawsOf(qxcRes)
     const dltDraws = drawsOf(dltRes)
+    const ssqDraws = drawsOf(ssqRes)
 
     // ② 对最新开奖打分并推进权重（五彩种并行；失败只记日志，不阻塞推送）
     const learningSummary = {}
@@ -1065,7 +1130,11 @@ export default async function handler(req, res) {
           ['pl3', pl3Draws],
           ['qxc', qxcDraws],
           ['dlt', dltDraws],
-        ].filter(([g, d]) => d?.length && freshness(d[0], g === 'dlt' || g === 'qxc' ? 4 : 1).state === 'ok')
+          ['ssq', ssqDraws],
+        ].filter(
+          ([g, d]) =>
+            d?.length && freshness(d[0], g === 'dlt' || g === 'qxc' || g === 'ssq' ? 4 : 1).state === 'ok',
+        )
         const results = await Promise.all(candidates.map(([g, d]) => scoreAndLearn(sqlAi, g, d)))
         candidates.forEach(([g], i) => {
           learningSummary[g] = results[i]
@@ -1107,6 +1176,7 @@ export default async function handler(req, res) {
           ['pl3', pl3Draws],
           ['qxc', qxcDraws],
           ['dlt', dltDraws],
+          ['ssq', ssqDraws],
         ].filter(([, d]) => d?.length)
         const states = await Promise.all(entries.map(([g]) => loadLearning(sqlAi, g)))
         entries.forEach(([g], i) => {
@@ -1122,6 +1192,7 @@ export default async function handler(req, res) {
     const pl3 = pl3Res.status === 'fulfilled' && pl3Res.value ? buildPl3(pl3Draws) : null
     const qxc = qxcRes.status === 'fulfilled' && qxcRes.value ? buildQxc(qxcDraws, learnedOf.qxc) : null
     const dlt = dltRes.status === 'fulfilled' && dltRes.value ? buildDlt(dltDraws, learnedOf.dlt) : null
+    const ssq = ssqRes.status === 'fulfilled' && ssqRes.value ? buildSsq(ssqDraws, learnedOf.ssq) : null
 
     // ④ AI 终选：彩种并行（优先复用站内共享结果，没有才现场调用一次大模型）
     let llm = null
@@ -1210,6 +1281,10 @@ export default async function handler(req, res) {
           await persistPredictions(sqlAi, 'dlt', Number(dlt.latest.id) + 1, [
             { source: 'algo:dlt', picks: { front: dlt.pred.front, back: dlt.pred.back } },
           ])
+        if (ssq)
+          await persistPredictions(sqlAi, 'ssq', Number(ssq.latest.id) + 1, [
+            { source: 'algo:ssq', picks: { red: ssq.pred.red, blue: ssq.pred.blue } },
+          ])
       }
     } catch (e) {
       console.error('[daily-push] 写入学习预测失败：', e.message)
@@ -1217,7 +1292,7 @@ export default async function handler(req, res) {
 
     // 上期命中：算法部分用「上期及更早」的数据严格前推重算，AI 部分读站内共享结果/上次推送记录
     const prevHistory = await loadHistory()
-    const hits = { kl8: null, fc3d: null, pl3: null, qxc: null, dlt: null }
+    const hits = { kl8: null, fc3d: null, pl3: null, qxc: null, dlt: null, ssq: null }
     if (kl8 && kl8Draws) {
       const algo = kl8AlgoPrev(kl8Draws)
       const aiPicks = await kl8AiPrev(sqlAi, kl8Draws, prevHistory)
@@ -1267,6 +1342,7 @@ export default async function handler(req, res) {
         : null
     }
     if (dlt && dltDraws) hits.dlt = dltAlgoPrev(dltDraws)
+    if (ssq && ssqDraws) hits.ssq = ssqAlgoPrev(ssqDraws)
 
     const fresh = {
       kl8: kl8 ? freshness(kl8.latest) : null,
@@ -1274,6 +1350,7 @@ export default async function handler(req, res) {
       pl3: pl3 ? freshness(pl3.latest) : null,
       qxc: qxc ? freshness(qxc.latest, 4) : null,
       dlt: dlt ? freshness(dlt.latest, 4) : null,
+      ssq: ssq ? freshness(ssq.latest, 4) : null,
     }
 
     const skipped = {
@@ -1282,9 +1359,10 @@ export default async function handler(req, res) {
       pl3: pl3Res.status === 'rejected' ? pl3Res.reason?.message : null,
       qxc: qxcRes.status === 'rejected' ? qxcRes.reason?.message : null,
       dlt: dltRes.status === 'rejected' ? dltRes.reason?.message : null,
+      ssq: ssqRes.status === 'rejected' ? ssqRes.reason?.message : null,
     }
 
-    if (!kl8 && !fc3d && !pl3 && !qxc && !dlt) {
+    if (!kl8 && !fc3d && !pl3 && !qxc && !dlt && !ssq) {
       const errs = Object.values(skipped).filter(Boolean)
       const error = `开奖数据获取失败：${errs.join('；') || '未知原因'}`
       await savePushStatus({ at: new Date().toISOString(), ok: false, error, skipped })
@@ -1336,6 +1414,10 @@ export default async function handler(req, res) {
       )
     if (dlt)
       cards.push(buildDltCard(dlt, `${prefix}大乐透 推荐 · ${dateText}`, staleWarning(fresh.dlt, '大乐透'), hits.dlt))
+    if (ssq)
+      cards.push(
+        buildSsqCard(ssq, `${prefix}双色球 推荐 · ${dateText}`, staleWarning(fresh.ssq, '双色球'), hits.ssq),
+      )
 
     // 机器人：只取卡片内容用于回复，不群发、不覆盖推送记录
     if (isDry) {
@@ -1388,6 +1470,9 @@ export default async function handler(req, res) {
       dlt: dlt
         ? { targetId: Number(dlt.latest.id) + 1, front: dlt.pred.front, back: dlt.pred.back }
         : prevHistory?.dlt || null,
+      ssq: ssq
+        ? { targetId: Number(ssq.latest.id) + 1, red: ssq.pred.red, blue: ssq.pred.blue }
+        : prevHistory?.ssq || null,
     })
 
     await savePushStatus({
@@ -1395,7 +1480,7 @@ export default async function handler(req, res) {
       ok: true,
       test: isTest,
       sent,
-      pushed: { kl8: !!kl8, fc3d: !!fc3d, pl3: !!pl3, qxc: !!qxc, dlt: !!dlt },
+      pushed: { kl8: !!kl8, fc3d: !!fc3d, pl3: !!pl3, qxc: !!qxc, dlt: !!dlt, ssq: !!ssq },
       // 抓取失败原因（重试后仍失败才算），用于排查某彩种卡片整张缺失
       fetchErrors: Object.entries({
         kl8: kl8Res,
@@ -1403,6 +1488,7 @@ export default async function handler(req, res) {
         pl3: pl3Res,
         qxc: qxcRes,
         dlt: dltRes,
+        ssq: ssqRes,
       })
         .filter(([, r]) => r.status === 'rejected')
         .map(([g, r]) => `${g}: ${String(r.reason?.message || r.reason).slice(0, 120)}`),
@@ -1415,7 +1501,7 @@ export default async function handler(req, res) {
     return res.status(200).json({
       ok: true,
       test: isTest,
-      pushed: { kl8: !!kl8, fc3d: !!fc3d, pl3: !!pl3, qxc: !!qxc, dlt: !!dlt },
+      pushed: { kl8: !!kl8, fc3d: !!fc3d, pl3: !!pl3, qxc: !!qxc, dlt: !!dlt, ssq: !!ssq },
       ai: {
         kl8: kl8Ai ? { source: kl8Ai.source, cached: kl8Ai.cached, ten: kl8Ai.ten } : null,
         fc3d: fc3dAi ? { source: fc3dAi.source, cached: fc3dAi.cached, picks: fc3dAi.picks } : null,

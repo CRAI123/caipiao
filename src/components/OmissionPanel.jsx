@@ -40,6 +40,7 @@ export default function OmissionPanel({
 }) {
   const isDigit = lottery === 'fc3d' || lottery === 'pl3' || lottery === 'qxc'
   const isDlt = lottery === 'dlt'
+  const isSsq = lottery === 'ssq'
   const [pos, setPos] = useState(0)
   const [digit, setDigit] = useState(0)
   const [kind, setKind] = useState('front')
@@ -51,16 +52,22 @@ export default function OmissionPanel({
   useEffect(() => {
     if (pos >= positions.length) setPos(0)
   }, [pos, positions.length])
+  // 双色球用红/蓝两套口径，大乐透用前区/后区，切换彩种时把球区状态切回第一档
+  useEffect(() => {
+    setKind(lottery === 'ssq' ? 'red' : 'front')
+    setNum(1)
+  }, [lottery])
 
-  const maxNum = isDlt ? (kind === 'front' ? 35 : 12) : 80
+  const maxNum = isSsq ? (kind === 'red' ? 33 : 16) : isDlt ? (kind === 'front' ? 35 : 12) : 80
   const selNum = Math.min(num, maxNum)
   const selDigit = isDigit ? digit : selNum
 
   const hitFn = useMemo(() => {
     if (isDigit) return (d) => d.num[pos] === selDigit
     if (lottery === 'kl8') return (d) => d.nums.includes(selDigit)
+    if (isSsq) return kind === 'red' ? (d) => d.red.includes(selDigit) : (d) => d.blue === selDigit
     return kind === 'front' ? (d) => d.front.includes(selDigit) : (d) => d.back.includes(selDigit)
-  }, [isDigit, lottery, pos, selDigit, kind])
+  }, [isDigit, lottery, isSsq, pos, selDigit, kind])
 
   const rows = useMemo(() => omissionSeries(draws, hitFn, windowN), [draws, hitFn, windowN])
   const reading = useMemo(() => omissionReading(rows, preset), [rows, preset])
@@ -108,7 +115,9 @@ export default function OmissionPanel({
 
   const title = isDigit
     ? `定位号码 K 线 · ${positions[pos]}`
-    : isDlt
+    : isSsq
+      ? `号码 K 线 · ${kind === 'red' ? '红球' : '蓝球'} ${selNum}`
+      : isDlt
       ? `号码 K 线 · ${kind === 'front' ? '前区' : '后区'} ${selNum}`
       : `号码 K 线 · ${selNum} 号`
 
@@ -128,6 +137,16 @@ export default function OmissionPanel({
               {label}
             </button>
           ))}
+        {isSsq && (
+          <>
+            <button className={`tab-btn ${kind === 'red' ? 'active' : ''}`} onClick={() => setKind('red')}>
+              红球
+            </button>
+            <button className={`tab-btn ${kind === 'blue' ? 'active' : ''}`} onClick={() => setKind('blue')}>
+              蓝球
+            </button>
+          </>
+        )}
         {isDlt && (
           <>
             <button className={`tab-btn ${kind === 'front' ? 'active' : ''}`} onClick={() => setKind('front')}>

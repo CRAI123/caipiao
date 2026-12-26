@@ -14,7 +14,7 @@ import { notesForPrompt, persistPredictions } from './_lib/learning.js'
 
 export const config = { maxDuration: 60 }
 
-const GAMES = { fc3d: '福彩3D', pl3: '排列三', qxc: '七星彩', dlt: '大乐透' }
+const GAMES = { fc3d: '福彩3D', pl3: '排列三', qxc: '七星彩', dlt: '大乐透', ssq: '双色球' }
 // 每位彩种的号码位数：排列三 3 位（直选/组选），七星彩 7 位（前 6 位 0-9 + 后区 0-14）
 const POS_LEN = { fc3d: 3, pl3: 3, qxc: 7 }
 const maskId = (id) => (id ? `尾号${String(id).slice(-4)}` : '匿名设备')
@@ -36,6 +36,64 @@ function jsonHintDlt() {
   const analysis =
     '"analysis":"四段完整分析：①结构概览 ②冷热观察 ③组合参考 ④风险提示，300-450 字，分段输出，不要 Markdown 表格"'
   return `{"front":[3,11,17,24,31],"back":[4,9],"reasons":{"3":"一句话理由"},${analysis},"summary":"80 字内","risk":"一句风险提示"}`
+}
+
+/** 双色球的 JSON 输出格式说明 */
+function jsonHintSsq() {
+  const analysis =
+    '"analysis":"四段完整分析：①结构概览 ②红蓝观察 ③组合参考 ④风险提示，300-450 字，分段输出，不要 Markdown 表格"'
+  return `{"red":[1,7,12,18,25,30],"blue":7,"reasons":{"1":"一句话理由"},${analysis},"summary":"80 字内","risk":"一句风险提示"}`
+}
+
+/** 双色球六轮：结构解读 → 反向质询 → 红球专项 → 蓝球专项 → 算法候选终选 → 终审校验 */
+function roundsSsq() {
+  return [
+    {
+      name: '结构解读',
+      prompt:
+        '第一轮：只依据前面给出的统计数据，解读本期红球/蓝球结构（区间分布、冷热、遗漏、和值、奇偶、连号与重号倾向）。不要编造数据，不要承诺中奖。控制在 300 字内。',
+      temperature: 0.5,
+    },
+    {
+      name: '反向质询',
+      prompt:
+        '第二轮：请以严格质疑者的身份审查第一轮结论——指出其中过度解读、样本不足或自相矛盾之处，并给出更保守的表述。控制在 250 字内。',
+      temperature: 0.3,
+    },
+    {
+      name: '红球专项',
+      prompt:
+        '第三轮：只做红球专项——结合上面的统计，分析红球的区间分布（01-11 / 12-22 / 23-33）、连号与重号倾向、冷热与遗漏，给出 8-10 个优先关注的红球候选并说明取舍。' +
+        '不要给出最终 6 个，不要编造数据，不要承诺中奖。控制在 250 字内。',
+      temperature: 0.4,
+      maxTokens: 600,
+    },
+    {
+      name: '蓝球专项',
+      prompt:
+        '第四轮：只做蓝球专项——分析蓝球的大小（01-08 / 09-16）、奇偶、遗漏与近期振幅，给出 2-3 个优先关注的蓝球候选并说明取舍。' +
+        '不要编造数据，不要承诺中奖。控制在 150 字内。',
+      temperature: 0.4,
+      maxTokens: 400,
+    },
+    {
+      name: '算法候选终选',
+      prompt:
+        '第五轮：综合前面四轮的结论，只能从上面给出的算法候选池里终选本期号码——红球 6 个、蓝球 1 个，不得自创池外号码。' +
+        '只输出一个 JSON 对象，不要解释文字、不要代码块围栏。格式：' +
+        jsonHintSsq() +
+        '。red 必须正好 6 个（1-33，升序、不重复），blue 必须正好 1 个（1-16），且都来自候选池；reasons 的键必须是上面出现过的红球号码。',
+      temperature: 0.3,
+    },
+    {
+      name: '终审校验',
+      prompt:
+        '第六轮：终审校验上一轮结果——逐个检查：红球是否正好 6 个、在 1-33 之间且不重复；蓝球是否在 1-16 之间；是否都在算法候选池内。' +
+        '有不合规的立即替换为候选池里的次优号。只输出最终 JSON（格式同上一轮），不要解释文字、不要代码块围栏。' +
+        'risk 必须写明「一等奖概率 1/17721088 不变」。',
+      temperature: 0.2,
+    },
+  ]
 }
 
 /** 大乐透六轮：结构解读 → 反向质询 → 前区专项 → 后区专项 → 算法候选终选 → 终审校验 */
@@ -267,6 +325,35 @@ function normalizePicksDlt(raw) {
   }
 }
 
+/** 规整双色球号码：红球 1-33 去重升序，蓝球 1-16 */
+function normalizePicksSsq(raw) {
+  if (!raw || typeof raw !== 'object') return null
+  const reds = []
+  for (const x of Array.isArray(raw.red) ? raw.red : []) {
+    const n = Number(String(x).replace(/\D/g, ''))
+    if (Number.isInteger(n) && n >= 1 && n <= 33 && !reds.includes(n)) reds.push(n)
+  }
+  const red = reds.sort((a, b) => a - b).slice(0, 8)
+  const bn = Number(String(raw.blue ?? '').replace(/\D/g, ''))
+  const blue = Number.isInteger(bn) && bn >= 1 && bn <= 16 ? bn : null
+  if (red.length < 6) return null
+  const reasons = {}
+  if (raw.reasons && typeof raw.reasons === 'object') {
+    for (const [k, v] of Object.entries(raw.reasons)) {
+      const n = Number(String(k).replace(/\D/g, ''))
+      if (Number.isInteger(n) && n >= 1 && n <= 33) reasons[n] = String(v).slice(0, 120)
+    }
+  }
+  return {
+    red,
+    blue,
+    reasons,
+    analysis: String(raw.analysis || '').slice(0, 2000),
+    summary: String(raw.summary || '').slice(0, 400),
+    risk: String(raw.risk || '').slice(0, 200),
+  }
+}
+
 /** 校验客户端传来的 messages，避免把接口当任意代理用 */
 function sanitizeMessages(messages) {
   if (!Array.isArray(messages) || messages.length === 0 || messages.length > 4) return null
@@ -285,6 +372,18 @@ function sanitizeMessages(messages) {
 /** 校验客户端传来的算法候选池（大乐透：前区 1-35 / 后区 1-12；数字彩：digitCount 位号码数组） */
 function sanitizeAlgo(raw, digitCount = 3) {
   if (!raw || typeof raw !== 'object') return null
+  if (raw.kind === 'ssq') {
+    const ints = (arr, min, max, cap) =>
+      (Array.isArray(arr) ? arr : [])
+        .map((x) => Number(String(x).replace(/\D/g, '')))
+        .filter((n) => Number.isInteger(n) && n >= min && n <= max)
+        .filter((n, i, a) => a.indexOf(n) === i)
+        .slice(0, cap)
+    const red = ints(raw.red, 1, 33, 20)
+    const blue = ints(raw.blue, 1, 16, 8)
+    if (red.length < 6 || blue.length < 1) return null
+    return { kind: 'ssq', red, blue }
+  }
   if (raw.kind === 'dlt') {
     const ints = (arr, min, max, cap) =>
       (Array.isArray(arr) ? arr : [])
@@ -326,6 +425,13 @@ function sanitizeAlgo(raw, digitCount = 3) {
 /** 终选号码必须落在算法候选池内 */
 function restrictToPool(picks, algo) {
   if (!picks || !algo) return picks
+  if (algo.kind === 'ssq') {
+    return {
+      ...picks,
+      red: (picks.red || []).filter((n) => algo.red.includes(n)),
+      blue: algo.blue.includes(picks.blue) ? picks.blue : null,
+    }
+  }
   if (algo.kind === 'dlt') {
     return {
       ...picks,
@@ -353,12 +459,15 @@ export default async function handler(req, res) {
     if (!GAMES[game]) return res.status(400).json({ error: '未知彩种' })
     const digitCount = POS_LEN[game] || 3
     const isDlt = game === 'dlt'
+    const isSsq = game === 'ssq'
     const needStraight = digitCount === 3 ? 3 : 5
     const needGroup = digitCount === 3 ? 2 : 0
     const needGroup3 = digitCount === 3 ? 1 : 0
     const needFront = 5
     const needBack = 2
-    const ROUNDS = isDlt ? roundsDlt() : roundsFor(digitCount)
+    const needRed = 6
+    const needBlue = 1
+    const ROUNDS = isSsq ? roundsSsq() : isDlt ? roundsDlt() : roundsFor(digitCount)
 
     try {
       sqlRef = getSql()
@@ -481,7 +590,8 @@ export default async function handler(req, res) {
       conv.push(ask, { role: 'assistant', content: text })
     }
     const algoPool = sanitizeAlgo(algo, digitCount)
-    const parsePicks = (raw) => (isDlt ? normalizePicksDlt(raw) : normalizePicks(raw, digitCount))
+    const parsePicks = (raw) =>
+      isSsq ? normalizePicksSsq(raw) : isDlt ? normalizePicksDlt(raw) : normalizePicks(raw, digitCount)
     let picks = parsePicks(extractJson(rounds[rounds.length - 1].text))
     // 模型偶发拒答或格式漂移：用干净的上下文再要一次纯 JSON
     if (!picks) {
@@ -493,20 +603,25 @@ export default async function handler(req, res) {
             msgs[1],
             {
               role: 'user',
-              content: isDlt
+              content: isSsq
                 ? '只输出一个 JSON 对象，不要任何解释文字、不要代码块围栏。格式：' +
-                  jsonHintDlt() +
-                  '。front 必须正好 5 个（1-35，升序、不重复），back 必须正好 2 个（1-12，升序、不重复）。' +
+                  jsonHintSsq() +
+                  '。red 必须正好 6 个（1-33，升序、不重复），blue 必须正好 1 个（1-16）。' +
                   '只能从上面给出的算法候选池里选，不得自创池外号码。'
-                : '只输出一个 JSON 对象，不要任何解释文字、不要代码块围栏。格式：' +
-                  jsonHint(digitCount) +
-                  '。' +
-                  (digitCount === 3
-                    ? 'straight 3 注直选、group 2 注组六（三个数字互不相同）、group3 1 注组三（两同一异）；'
-                    : digitCount === 7
-                      ? 'straight 必须正好 5 注直选（每注 7 位：前 6 位 0-9，后区 0-14，用空格分隔）；'
-                      : 'straight 必须正好 5 注直选（每注 5 位数字）；') +
-                  '只能从上面给出的算法候选池里选，不得自创池外号码。',
+                : isDlt
+                  ? '只输出一个 JSON 对象，不要任何解释文字、不要代码块围栏。格式：' +
+                    jsonHintDlt() +
+                    '。front 必须正好 5 个（1-35，升序、不重复），back 必须正好 2 个（1-12，升序、不重复）。' +
+                    '只能从上面给出的算法候选池里选，不得自创池外号码。'
+                  : '只输出一个 JSON 对象，不要任何解释文字、不要代码块围栏。格式：' +
+                    jsonHint(digitCount) +
+                    '。' +
+                    (digitCount === 3
+                      ? 'straight 3 注直选、group 2 注组六（三个数字互不相同）、group3 1 注组三（两同一异）；'
+                      : digitCount === 7
+                        ? 'straight 必须正好 5 注直选（每注 7 位：前 6 位 0-9，后区 0-14，用空格分隔）；'
+                        : 'straight 必须正好 5 注直选（每注 5 位数字）；') +
+                    '只能从上面给出的算法候选池里选，不得自创池外号码。',
             },
           ],
           { maxTokens: 2000, temperature: 0.2 },
@@ -531,27 +646,45 @@ export default async function handler(req, res) {
         return out.slice(0, need)
       }
       if (!restricted) {
-        picks = isDlt
+        picks = isSsq
           ? {
-              front: algoPool.front.slice(0, needFront),
-              back: algoPool.back.slice(0, needBack),
+              red: algoPool.red.slice(0, needRed),
+              blue: algoPool.blue[0],
               reasons: {},
               summary: '',
-              risk: '一等奖概率 1/21425712 不变。',
+              risk: '一等奖概率 1/17721088 不变。',
             }
-          : {
-              straight: algoPool.straight.slice(0, needStraight),
-              group: algoPool.group.slice(0, needGroup),
-              group3: algoPool.group3.slice(0, needGroup3),
-              reasons: {},
-              summary: '',
-              risk:
-                digitCount === 7
-                  ? '每注直选 1/15000000 不变，一、二等奖为浮动奖金。'
-                  : '每注直选 1/1000、组六约 1/167、组三约 1/333 不变。',
-            }
+          : isDlt
+            ? {
+                front: algoPool.front.slice(0, needFront),
+                back: algoPool.back.slice(0, needBack),
+                reasons: {},
+                summary: '',
+                risk: '一等奖概率 1/21425712 不变。',
+              }
+            : {
+                straight: algoPool.straight.slice(0, needStraight),
+                group: algoPool.group.slice(0, needGroup),
+                group3: algoPool.group3.slice(0, needGroup3),
+                reasons: {},
+                summary: '',
+                risk:
+                  digitCount === 7
+                    ? '每注直选 1/15000000 不变，一、二等奖为浮动奖金。'
+                    : '每注直选 1/1000、组六约 1/167、组三约 1/333 不变。',
+              }
         finalSource = 'algo'
         finalNote = 'AI 终选解析失败，已回退到算法候选'
+      } else if (isSsq) {
+        const inRed = Math.min(restricted.red.length, needRed)
+        const inBlue = restricted.blue != null ? 1 : 0
+        const red = fillTo(restricted.red, algoPool.red, needRed)
+        const blue = restricted.blue != null ? restricted.blue : algoPool.blue[0]
+        picks = { ...restricted, red, blue }
+        const missing = needRed - inRed + (needBlue - inBlue)
+        finalNote = missing
+          ? `AI 终选 ${inRed + inBlue}/${needRed + needBlue} 个号码在池内，其余 ${missing} 个由算法候选补齐`
+          : 'AI 已在算法候选池内完成终选'
       } else if (isDlt) {
         const inFront = Math.min(restricted.front.length, needFront)
         const inBack = Math.min(restricted.back.length, needBack)
@@ -593,13 +726,15 @@ export default async function handler(req, res) {
       finalSource,
       finalNote,
       algoPicks: algoPool
-        ? algoPool.kind === 'dlt'
-          ? { kind: 'dlt', front: algoPool.front.slice(0, 12), back: algoPool.back.slice(0, 4) }
-          : {
-              straight: algoPool.straight.slice(0, needStraight),
-              group: algoPool.group.slice(0, needGroup),
-              group3: algoPool.group3.slice(0, needGroup3),
-            }
+        ? algoPool.kind === 'ssq'
+          ? { kind: 'ssq', red: algoPool.red.slice(0, 12), blue: algoPool.blue.slice(0, 4) }
+          : algoPool.kind === 'dlt'
+            ? { kind: 'dlt', front: algoPool.front.slice(0, 12), back: algoPool.back.slice(0, 4) }
+            : {
+                straight: algoPool.straight.slice(0, needStraight),
+                group: algoPool.group.slice(0, needGroup),
+                group3: algoPool.group3.slice(0, needGroup3),
+              }
         : null,
       schema: SCHEMA,
       rounds,
@@ -620,16 +755,18 @@ export default async function handler(req, res) {
     try {
       if (sqlRef && picks) {
         await persistPredictions(sqlRef, game, id, [
-          isDlt
-            ? { source: 'ai:site', picks: { front: picks.front, back: picks.back } }
-            : {
-                source: 'ai:site',
-                picks: {
-                  straight: picks.straight || [],
-                  group: picks.group || [],
-                  group3: picks.group3 || [],
+          isSsq
+            ? { source: 'ai:site', picks: { red: picks.red, blue: picks.blue } }
+            : isDlt
+              ? { source: 'ai:site', picks: { front: picks.front, back: picks.back } }
+              : {
+                  source: 'ai:site',
+                  picks: {
+                    straight: picks.straight || [],
+                    group: picks.group || [],
+                    group3: picks.group3 || [],
+                  },
                 },
-              },
         ])
       }
     } catch (e) {

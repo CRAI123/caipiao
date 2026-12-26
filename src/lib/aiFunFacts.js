@@ -12,10 +12,14 @@ const fmtN = (game, n) => (isDigitGame(game) ? String(n) : pad2(n))
 
 function numsOf(game, d) {
   if (!d) return null
-  const a = game === 'kl8' ? d.nums : game === 'dlt' ? d.front : d.num
+  const a = game === 'kl8' ? d.nums : game === 'dlt' ? d.front : game === 'ssq' ? d.red : d.num
   if (!Array.isArray(a) || !a.length) return null
   if (!a.every((n) => Number.isFinite(n))) return null
   return a
+}
+
+function bluesOf(draws) {
+  return (Array.isArray(draws) ? draws : []).map((d) => d?.blue).filter((b) => Number.isFinite(b))
 }
 
 function backsOf(draws) {
@@ -36,7 +40,7 @@ const clampText = (t) => (t.length <= 40 ? t : `${t.slice(0, 39)}…`)
  * @returns {{title:string, text:string}[]} 最多 10 条，不足有多少给多少
  */
 export function buildFunFacts(game, draws) {
-  if (!['kl8', 'fc3d', 'pl3', 'qxc', 'dlt'].includes(game)) return []
+  if (!['kl8', 'fc3d', 'pl3', 'qxc', 'dlt', 'ssq'].includes(game)) return []
   const list = (Array.isArray(draws) ? draws : []).filter((d) => numsOf(game, d))
   if (list.length < 5) return []
   const win = list.slice(0, 100)
@@ -46,7 +50,9 @@ export function buildFunFacts(game, draws) {
       ? Array.from({ length: 80 }, (_, i) => i + 1)
       : game === 'dlt'
         ? Array.from({ length: 35 }, (_, i) => i + 1)
-        : Array.from({ length: 10 }, (_, i) => i)
+        : game === 'ssq'
+          ? Array.from({ length: 33 }, (_, i) => i + 1)
+          : Array.from({ length: 10 }, (_, i) => i)
   const facts = []
 
   // 1. 近 30 期最热号码
@@ -127,8 +133,8 @@ export function buildFunFacts(game, draws) {
     }
   }
 
-  // 5. 上期大小比 vs 样本最常见（快乐8 以 41-80 为大，大乐透以 18-35 为大，数字彩以 5-9 为大）
-  {
+  // 5. 上期大小比 vs 样本最常见（快乐8 以 41-80 为大，大乐透以 18-35 为大，数字彩以 5-9 为大；双色球不适用）
+  if (game !== 'ssq') {
     const bigOf = game === 'kl8' ? (n) => n > 40 : game === 'dlt' ? (n) => n >= 18 : (n) => n >= 5
     const ratio = (l) => {
       const b = l.filter(bigOf).length
@@ -216,6 +222,35 @@ export function buildFunFacts(game, draws) {
         facts.push({
           title: '后区遗漏',
           text: clampText(`后区 ${pad2(best.b)} 已 ${best.i} 个开奖号未出，12 码中遗漏最大`),
+        })
+      }
+    }
+  }
+
+  // 11. 双色球专属：上期红球三区分布 + 蓝球最大遗漏
+  if (game === 'ssq') {
+    const red = lists[0]
+    const z = [0, 0, 0]
+    red.forEach((n) => {
+      z[Math.min(2, Math.floor((n - 1) / 11))]++
+    })
+    const maxI = z.indexOf(Math.max(...z))
+    facts.push({
+      title: '红球区间',
+      text: clampText(`上期红球三区 ${z.join(':')}，第 ${maxI + 1} 区最厚`),
+    })
+
+    const blues = bluesOf(win)
+    if (blues.length >= 10) {
+      let best = null
+      for (let b = 1; b <= 16; b++) {
+        const i = blues.indexOf(b)
+        if (i > 0 && (!best || i > best.i)) best = { b, i }
+      }
+      if (best) {
+        facts.push({
+          title: '蓝球遗漏',
+          text: clampText(`蓝球 ${pad2(best.b)} 已 ${best.i} 期未出，16 码中遗漏最大`),
         })
       }
     }

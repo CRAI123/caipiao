@@ -50,6 +50,24 @@ export default function AiHitLog({ game, kind = 'digit', draws, digitCount = 3, 
         out.push({ id: Number(run.drawId), date: d.date, actual: d.nums || d.num, nums: run.final || [], hit, base })
         continue
       }
+      if (kind === 'ssq') {
+        const d = byId.get(Number(run.drawId) + 1)
+        if (!d) continue
+        const red = new Set(d.red || [])
+        const picks = run.picks || {}
+        const hit = (picks.red || []).filter((n) => red.has(n)).length
+        out.push({
+          id: Number(run.drawId) + 1,
+          date: d.date,
+          actual: d.red || [],
+          blueActual: d.blue,
+          nums: picks.red || [],
+          blue: picks.blue,
+          hit,
+          blueHit: picks.blue != null && picks.blue === d.blue,
+        })
+        continue
+      }
       if (kind === 'dlt') {
         const d = byId.get(Number(run.drawId) + 1)
         if (!d) continue
@@ -110,6 +128,11 @@ export default function AiHitLog({ game, kind = 'digit', draws, digitCount = 3, 
       const best = Math.max(...rows.map((r) => r.hit))
       return { n, avg, base, best }
     }
+    if (kind === 'ssq') {
+      const avg = rows.reduce((s, r) => s + r.hit, 0) / n
+      const blues = rows.filter((r) => r.blueHit).length
+      return { n, avg, blues }
+    }
     if (kind === 'dlt') {
       const avg = rows.reduce((s, r) => s + r.hit, 0) / n
       const backs = rows.filter((r) => r.backHit === 2).length
@@ -144,6 +167,11 @@ export default function AiHitLog({ game, kind = 'digit', draws, digitCount = 3, 
               <span className="toolbar-note">AI 平均命中 {stat.avg.toFixed(2)} / 10</span>
               <span className="toolbar-note">算法基准平均 {stat.base.toFixed(2)} / 10</span>
               <span className="toolbar-note">最好一次 {stat.best} / 10</span>
+            </>
+          ) : kind === 'ssq' ? (
+            <>
+              <span className="toolbar-note">平均命中红球 {stat.avg.toFixed(2)} / 6</span>
+              <span className="toolbar-note">蓝球命中 {stat.blues} 期（{pct(stat.blues, stat.n)}）</span>
             </>
           ) : kind === 'dlt' ? (
             <>
@@ -182,7 +210,11 @@ export default function AiHitLog({ game, kind = 'digit', draws, digitCount = 3, 
                   <td className="mono">{r.id}</td>
                   <td className="mono">{r.date || '—'}</td>
                   <td className="mono">
-                    {kind === 'dlt' ? (
+                    {kind === 'ssq' ? (
+                      <>
+                        {r.actual.join(' ')} <span className="muted">+</span> <b>{r.blueActual}</b>
+                      </>
+                    ) : kind === 'dlt' ? (
                       <>
                         {r.actual.join(' ')} <span className="muted">+</span> <b>{r.backActual.join(' ')}</b>
                       </>
@@ -193,7 +225,11 @@ export default function AiHitLog({ game, kind = 'digit', draws, digitCount = 3, 
                     )}
                   </td>
                   <td className="mono">
-                    {kind === 'dlt' ? (
+                    {kind === 'ssq' ? (
+                      <>
+                        {r.nums.join(' ')} <span className="muted">+</span> <b>{r.blue == null ? '—' : r.blue}</b>
+                      </>
+                    ) : kind === 'dlt' ? (
                       <>
                         {r.nums.join(' ')} <span className="muted">+</span> <b>{r.backPicks.join(' ')}</b>
                       </>
@@ -209,6 +245,10 @@ export default function AiHitLog({ game, kind = 'digit', draws, digitCount = 3, 
                     {kind === 'kl8' ? (
                       <span>
                         {r.hit} / 10 <span className="muted">（算法 {r.base}）</span>
+                      </span>
+                    ) : kind === 'ssq' ? (
+                      <span>
+                        红 {r.hit} / 6 · 蓝 {r.blueHit ? '✓' : '✗'}
                       </span>
                     ) : kind === 'dlt' ? (
                       <span>

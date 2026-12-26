@@ -42,15 +42,28 @@ import DLTPredict from './components/DLTPredict.jsx'
 import DLTAudit from './components/DLTAudit.jsx'
 import DLTTerms from './components/DLTTerms.jsx'
 import DLTDataManager from './components/DLTDataManager.jsx'
+import SSQOverview from './components/SSQOverview.jsx'
+import SSQHotCold from './components/SSQHotCold.jsx'
+import SSQPatterns from './components/SSQPatterns.jsx'
+import SSQRepeats from './components/SSQRepeats.jsx'
+import SSQDanTuo from './components/SSQDanTuo.jsx'
+import SSQCrowding from './components/SSQCrowding.jsx'
+import SSQPrize from './components/SSQPrize.jsx'
+import SSQPredict from './components/SSQPredict.jsx'
+import SSQAudit from './components/SSQAudit.jsx'
+import SSQTerms from './components/SSQTerms.jsx'
+import SSQDataManager from './components/SSQDataManager.jsx'
 import { FC3D_DRAWS } from './data/fc3d.js'
 import { PL3_DRAWS } from './data/pl3.js'
 import { QXC_DRAWS } from './data/qxc.js'
 import { DLT_DRAWS } from './data/dlt.js'
+import { SSQ_DRAWS } from './data/ssq.js'
 import { fetchPl3Draws } from './lib/pl3.js'
 import { fetchQxcDraws } from './lib/qxc.js'
 import { fetchFc3dDraws } from './lib/fc3d.js'
 import { fetchKl8Draws } from './lib/kl8.js'
 import { fetchDltDraws } from './lib/dlt.js'
+import { fetchSsqDraws } from './lib/ssq.js'
 import * as pl3Engine from './lib/pl3Predict.js'
 import * as qxcEngine from './lib/qxcPredict.js'
 import * as qxcStats from './lib/qxcStats.js'
@@ -91,6 +104,7 @@ const AUTO_FETCH_LABEL = {
   pl3: '排列三',
   qxc: '七星彩',
   dlt: '大乐透',
+  ssq: '双色球',
 }
 const AUTO_FETCH_PREFIX = 'caipiao.autofetch.'
 function isAutoFetched(lottery) {
@@ -174,8 +188,23 @@ const DLT_TABS = [
   { id: 'data', label: '数据管理', en: 'DATA' },
 ]
 
-const QXC_TABS = [
+const SSQ_TABS = [
   { id: 'overview', label: '总览', en: 'OVERVIEW' },
+  { id: 'hotcold', label: '冷热遗漏', en: 'HOT & COLD' },
+  { id: 'patterns', label: '形态走势', en: 'PATTERNS' },
+  { id: 'kline', label: '走势K线', en: 'K-LINE' },
+  { id: 'repeats', label: '重号分析', en: 'REPEATS' },
+  { id: 'dantuo', label: '复式胆拖', en: 'BETS' },
+  { id: 'crowd', label: '选号避挤', en: 'CROWDING' },
+  { id: 'prize', label: '中奖计算', en: 'PRIZE' },
+  { id: 'predict', label: '下期推荐', en: 'PREDICT' },
+  { id: 'audit', label: '方法体检', en: 'AUDIT' },
+  { id: 'learning', label: '学习中心', en: 'LEARNING' },
+  { id: 'terms', label: '术语大全', en: 'TERMS' },
+  { id: 'data', label: '数据管理', en: 'DATA' },
+]
+
+const QXC_TABS = [  { id: 'overview', label: '总览', en: 'OVERVIEW' },
   { id: 'hotcold', label: '冷热遗漏', en: 'HOT & COLD' },
   { id: 'patterns', label: '形态走势', en: 'PATTERNS' },
   { id: 'kline', label: '走势K线', en: 'K-LINE' },
@@ -202,6 +231,8 @@ export default function App() {
   const [qxcLoadErr, setQxcLoadErr] = useState('')
   const [dltDraws, setDltDraws] = useState(DLT_DRAWS)
   const [dltTab, setDltTab] = useState('overview')
+  const [ssqDraws, setSsqDraws] = useState(SSQ_DRAWS)
+  const [ssqTab, setSsqTab] = useState('overview')
   const [autoFetch, setAutoFetch] = useState(null) // 自动抓取状态条 { state: 'loading'|'ok'|'nonew'|'fail', text }
   const [tick, setTick] = useState(0) // 账本变化后刷新「待打卡」标记
   const usingSample = draws[0]?.sample
@@ -209,6 +240,7 @@ export default function App() {
   const pl3UsingSample = pl3Draws[0]?.sample
   const qxcUsingSample = qxcDraws[0]?.sample
   const dltUsingSample = dltDraws[0]?.sample
+  const ssqUsingSample = ssqDraws[0]?.sample
 
   // 数字型彩票（福彩3D / 排列三 / 七星彩）共用同一套页面与算法，只切换数据源
   const isPl = lottery === 'pl3'
@@ -307,6 +339,12 @@ export default function App() {
     return list || dltDraws
   }, [dltDraws])
 
+  const refreshSsqDraws = useCallback(async () => {
+    const list = await fetchSsqDraws(100)
+    if (list?.length) setSsqDraws(list)
+    return list || ssqDraws
+  }, [ssqDraws])
+
   // 打开软件 / 切换彩种：本会话未自动抓过的彩种，进入时自动抓一次最新开奖
   // （七星彩没有内置快照也由此覆盖；失败时写入对应空页错误路径）
   useEffect(() => {
@@ -316,8 +354,10 @@ export default function App() {
         ? draws.length > 0
         : lottery === 'dlt'
           ? dltDraws.length > 0
-          : lottery === 'qxc'
-            ? qxcDraws.length > 0
+          : lottery === 'ssq'
+            ? ssqDraws.length > 0
+            : lottery === 'qxc'
+              ? qxcDraws.length > 0
               : lottery === 'pl3'
                 ? pl3Draws.length > 0
                 : fc3dDraws.length > 0
@@ -332,8 +372,10 @@ export default function App() {
         ? draws[0]?.id
         : lottery === 'dlt'
           ? dltDraws[0]?.id
-          : lottery === 'qxc'
-            ? qxcDraws[0]?.id
+          : lottery === 'ssq'
+            ? ssqDraws[0]?.id
+            : lottery === 'qxc'
+              ? qxcDraws[0]?.id
               : lottery === 'pl3'
                 ? pl3Draws[0]?.id
                 : fc3dDraws[0]?.id
@@ -345,7 +387,9 @@ export default function App() {
             ? await refreshKl8Draws()
             : lottery === 'dlt'
               ? await refreshDltDraws()
-              : await refreshDigitDraws()
+              : lottery === 'ssq'
+                ? await refreshSsqDraws()
+                : await refreshDigitDraws()
         if (!alive) return
         const latestId = list?.[0]?.id
         if (latestId == null) {
@@ -443,7 +487,8 @@ export default function App() {
 
   // 手机端页签是横向滚动的，切换后把当前页签滚到可视区域中间
   const navRef = useRef(null)
-  const activeTabId = lottery === 'dlt' ? dltTab : isDigit ? digitTab : tab
+  const activeTabId =
+    lottery === 'ssq' ? ssqTab : lottery === 'dlt' ? dltTab : isDigit ? digitTab : tab
   useEffect(() => {
     const nav = navRef.current
     if (!nav || nav.scrollWidth <= nav.clientWidth) return
@@ -525,6 +570,8 @@ export default function App() {
                 <>体彩排列三 · 数据研究档案 <i>PL3 RESEARCH LEDGER</i></>
               ) : lottery === 'qxc' ? (
                 <>体彩七星彩 · 数据研究档案 <i>QXC RESEARCH LEDGER</i></>
+              ) : lottery === 'ssq' ? (
+                <>福彩双色球 · 数据研究档案 <i>SSQ RESEARCH LEDGER</i></>
               ) : (
                 <>体彩大乐透 · 数据研究档案 <i>DLT RESEARCH LEDGER</i></>
               )}
@@ -553,6 +600,14 @@ export default function App() {
                 <div>一等奖概率 1 / 15,000,000</div>
                 <div className={digitUsingSample ? 'meta-sample' : 'meta-real'}>
                   数据源：{digitUsingSample ? '内置演示数据' : '真实开奖数据'}
+                </div>
+              </>
+            ) : lottery === 'ssq' ? (
+              <>
+                <div>33 选 6 红 + 16 选 1 蓝</div>
+                <div>头奖概率 1 / 17,721,088</div>
+                <div className={ssqUsingSample ? 'meta-sample' : 'meta-real'}>
+                  数据源：{ssqUsingSample ? '内置演示数据' : '真实开奖数据'}
                 </div>
               </>
             ) : (
@@ -611,6 +666,14 @@ export default function App() {
               >
                 大乐透
               </button>
+              <button
+                role="tab"
+                aria-selected={lottery === 'ssq'}
+                className={`lottery-tab ${lottery === 'ssq' ? 'active' : ''}`}
+                onClick={() => setLottery('ssq')}
+              >
+                双色球
+              </button>
               <span className={`lottery-indicator ${indicatorKey}`} />
             </div>
           </div>
@@ -649,6 +712,21 @@ export default function App() {
         </nav>
       )}
 
+      {lottery === 'ssq' && (
+        <nav className="tabs" aria-label="双色球 页面导航" ref={navRef}>
+          {SSQ_TABS.map((t) => (
+            <button
+              key={t.id}
+              className={`tab-btn ${ssqTab === t.id ? 'active' : ''}`}
+              onClick={() => setSsqTab(t.id)}
+            >
+              {t.label}
+              <i>{t.en}</i>
+            </button>
+          ))}
+        </nav>
+      )}
+
       {lottery === 'dlt' && (
         <nav className="tabs" aria-label="大乐透 页面导航" ref={navRef}>
           {DLT_TABS.map((t) => (
@@ -673,7 +751,23 @@ export default function App() {
             {autoFetch.text}
           </p>
         )}
-        {lottery === 'dlt' ? (
+        {lottery === 'ssq' ? (
+          <>
+            {ssqTab === 'overview' && <SSQOverview draws={ssqDraws} />}
+            {ssqTab === 'hotcold' && <SSQHotCold draws={ssqDraws} />}
+            {ssqTab === 'patterns' && <SSQPatterns draws={ssqDraws} />}
+            {ssqTab === 'kline' && <KlinePage lottery="ssq" draws={ssqDraws} />}
+            {ssqTab === 'repeats' && <SSQRepeats draws={ssqDraws} />}
+            {ssqTab === 'dantuo' && <SSQDanTuo draws={ssqDraws} />}
+            {ssqTab === 'crowd' && <SSQCrowding draws={ssqDraws} />}
+            {ssqTab === 'prize' && <SSQPrize />}
+            {ssqTab === 'predict' && <SSQPredict draws={ssqDraws} />}
+            {ssqTab === 'audit' && <SSQAudit draws={ssqDraws} />}
+            {ssqTab === 'learning' && <LearningCenter game="ssq" />}
+            {ssqTab === 'terms' && <SSQTerms />}
+            {ssqTab === 'data' && <SSQDataManager draws={ssqDraws} setDraws={setSsqDraws} />}
+          </>
+        ) : lottery === 'dlt' ? (
           <>
             {dltTab === 'overview' && <DLTOverview draws={dltDraws} />}
             {dltTab === 'hotcold' && <DLTHotCold draws={dltDraws} />}
@@ -896,6 +990,7 @@ export default function App() {
           { id: 'pl3', label: '排列三', glyph: '三' },
           { id: 'qxc', label: '七星彩', glyph: '七' },
           { id: 'dlt', label: '大乐透', glyph: '透' },
+          { id: 'ssq', label: '双色球', glyph: '双' },
         ].map((it) => (
           <button
             key={it.id}

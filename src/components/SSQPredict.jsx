@@ -53,7 +53,7 @@ const WAIT_STAGES = AI_ROUNDS.map((label, i) => ({
     '校验红球 6 个不重复、蓝球范围与候选池归属，不合规即替换',
   ][i],
 }))
-const AI_SCHEMA = 7
+const AI_SCHEMA = 9
 
 // AI 终选：算法候选池 → AI 只在池内终选 6 红 + 1 蓝，结果全站共享、每期一条记录
 function SsqAiCard({ draws, pred }) {
@@ -232,7 +232,7 @@ function SsqAiCard({ draws, pred }) {
           {busy ? 'AI 分析中…' : picks ? '重新分析' : '✦ AI 分析'}
         </button>
         <span className="muted small">
-          4 轮 AI 分析（结构解读 → 反向质询 → 算法候选终选 → 终审校验），结果全站共享；每期保留最后一次，可在「方法体检」查看是否命中
+          6 轮 AI 分析（结构解读 → 反向质询 → 红球专项 → 蓝球专项 → 算法候选终选 → 终审校验），结果全站共享；每期保留最后一次，可在「方法体检」查看是否命中
         </span>
       </div>
 
@@ -254,7 +254,7 @@ function SsqAiCard({ draws, pred }) {
           <div className="ai-empty-mark">✦ ✦ ✦</div>
           <div className="ai-empty-title">AI 尚未分析本期</div>
           <div className="ai-empty-sub">
-            点击上方「✦ AI 分析」，4 轮终选（结构解读 → 反向质询 → 算法候选终选 → 终审校验）完成后揭晓结果
+            点击上方「✦ AI 分析」，6 轮终选（结构解读 → 反向质询 → 红球专项 → 蓝球专项 → 算法候选终选 → 终审校验）完成后揭晓结果
           </div>
         </div>
       )}
@@ -275,6 +275,14 @@ function SsqAiCard({ draws, pred }) {
             <span className="ssq-divider ssq-divider-lg" aria-hidden="true" />
             {picks.blue != null ? <Ball n={picks.blue} kind="blue" size="lg" /> : <span className="muted">蓝球缺失</span>}
           </div>
+          {picks.analysis && (
+            <div className="note note-info" style={{ marginTop: 10 }}>
+              <b>完整分析</b>
+              <div style={{ marginTop: 6, whiteSpace: 'pre-wrap', lineHeight: 1.85 }}>
+                {String(picks.analysis)}
+              </div>
+            </div>
+          )}
           {(() => {
             const list = (picks.red || []).filter((n) => picks.reasons?.[n])
             if (!list.length) return null

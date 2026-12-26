@@ -26,6 +26,13 @@ import {
   DLT_BACK_WEIGHTS,
   dltSignalScores,
 } from '../../src/lib/dltPredict.js'
+import {
+  SSQ_RED_SIGNALS,
+  SSQ_BLUE_SIGNALS,
+  SSQ_RED_WEIGHTS,
+  SSQ_BLUE_WEIGHTS,
+  ssqSignalScores,
+} from '../../src/lib/ssqPredict.js'
 import { callAi } from './ai.js'
 import { readConfig, writeConfig } from './neon.js'
 
@@ -70,6 +77,10 @@ export const LEARN_DEFAULTS = {
   dlt: {
     frontSignals: { keys: DLT_FRONT_SIGNALS, weights: norm(DLT_FRONT_WEIGHTS) },
     backSignals: { keys: DLT_BACK_SIGNALS, weights: norm(DLT_BACK_WEIGHTS) },
+  },
+  ssq: {
+    redSignals: { keys: SSQ_RED_SIGNALS, weights: norm(SSQ_RED_WEIGHTS) },
+    blueSignals: { keys: SSQ_BLUE_SIGNALS, weights: norm(SSQ_BLUE_WEIGHTS) },
   },
 }
 
@@ -531,6 +542,49 @@ export async function scoreAndLearn(sql, game, draws) {
           backSignalLoss: Object.fromEntries(d.backSignals.keys.map((k, i) => [k, +backLosses[i].toFixed(4)])),
         })
       }
+    } else if (game === 'ssq') {
+      // ── 推荐行命中打分：算法 + 站内 AI 终选（红球命中 + 蓝球对）──
+      for (const source of ['algo:ssq', 'ai:site', 'ai:final']) {
+        const picks = bySource.get(source)
+        if (!picks || !Array.isArray(picks.red) || !picks.red.length) continue
+        const actualRed = new Set(actual.red)
+        const redHits = picks.red.filter((n) => actualRed.has(n)).length
+        const blueHit = picks.blue === actual.blue
+        // AI 行红球可能 6-8 个，按实际选号数计损失（每号期望命中概率 6/33）
+        const loss = hitLoss(redHits, picks.red.length, 6 / 33) + hitLoss(blueHit ? 1 : 0, 1, 1 / 16)
+        hitsOut[source] = redHits + (blueHit ? 1 : 0)
+        hitsOut[`${source}:blueHit`] = blueHit ? 1 : 0
+        await markScored(source, {
+          actual: { red: actual.red, blue: actual.blue },
+          redHits,
+          blueHit,
+          logLoss: +loss.toFixed(4),
+        })
+      }
+      // ── 信号权重：每信号拆成逐号概率，对开出/未开出号求平均 log-loss ──
+      if (preds.some((r) => r.source === 'signals:ssq')) {
+        const sig = ssqSignalScores(hist)
+        const signalLosses = (raw, keys, poolMax, drawnSet) =>
+          keys.map((k) => {
+            const arr = raw[k]
+            const s = arr.reduce((a, b) => a + Math.max(0, b), 0)
+            const p = arr.map((v) => (s > 0 ? clamp(Math.max(0, v) / s, 0.02, 0.6) : 1 / poolMax))
+            let acc = 0
+            for (let i = 0; i < poolMax; i++) acc += drawnSet.has(i + 1) ? -Math.log(p[i]) : -Math.log(1 - p[i])
+            return acc / poolMax
+          })
+        const redLosses = signalLosses(sig.red, d.redSignals.keys, 33, new Set(actual.red))
+        const blueLosses = signalLosses(sig.blue, d.blueSignals.keys, 16, new Set([actual.blue]))
+        const redFam = getFamily('redSignals', d.redSignals.keys, d.redSignals.weights)
+        const blueFam = getFamily('blueSignals', d.blueSignals.keys, d.blueSignals.weights)
+        await saveFamily('redSignals', hedgeUpdate(redFam, redLosses), redFam)
+        await saveFamily('blueSignals', hedgeUpdate(blueFam, blueLosses), blueFam)
+        await markScored('signals:ssq', {
+          actual: { red: actual.red, blue: actual.blue },
+          redSignalLoss: Object.fromEntries(d.redSignals.keys.map((k, i) => [k, +redLosses[i].toFixed(4)])),
+          blueSignalLoss: Object.fromEntries(d.blueSignals.keys.map((k, i) => [k, +blueLosses[i].toFixed(4)])),
+        })
+      }
     }
 
     return { skipped: false, drawId, updated, hits: hitsOut, changes }
@@ -725,6 +779,7 @@ const DIGEST_LABEL = {
   'algo:v7': '算法',
   'algo:pool': '算法池',
   'algo:dlt': '算法',
+  'algo:ssq': '算法',
   'ai:final': 'AI终选',
   'ai:site': '站内AI',
 }
@@ -741,13 +796,25 @@ export function buildDigestText(game, { drawId, result, sampleN } = {}) {
   const hits = (result && result.hits) || {}
   const changes = Array.isArray(result && result.changes) ? result.changes : []
   const id = drawId ?? (result && result.drawId) ?? '?'
-  // 比较对：kl8 algo:v7 vs AI；数字彩 algo:pool vs AI；大乐透 algo:dlt vs AI
-  const algoKey = game === 'kl8' ? 'algo:v7' : game === 'dlt' ? 'algo:dlt' : 'algo:pool'
+  // 比较对：kl8 algo:v7 vs AI；数字彩 algo:pool vs AI；大乐透 algo:dlt vs AI；双色球 algo:ssq vs AI
+  const algoKey =
+    game === 'kl8' ? 'algo:v7' : game === 'dlt' ? 'algo:dlt' : game === 'ssq' ? 'algo:ssq' : 'algo:pool'
   const aiKeys = game === 'kl8' ? ['ai:final', 'ai:site'] : ['ai:site', 'ai:final']
-  // 大乐透总分含后区，展示时拆回前区命中并补后区结果
+  // 大乐透总分含后区、双色球总分含蓝球，展示时拆回主号命中并补后区/蓝球结果
   const redOf = (k) =>
-    typeof hits[k] !== 'number' ? null : game === 'dlt' ? hits[k] - (hits[`${k}:backHits`] || 0) : hits[k]
-  const blueOf = (k) => (game === 'dlt' ? `，后区命中${hits[`${k}:backHits`] || 0}/2` : '')
+    typeof hits[k] !== 'number'
+      ? null
+      : game === 'dlt'
+        ? hits[k] - (hits[`${k}:backHits`] || 0)
+        : game === 'ssq'
+          ? hits[k] - (hits[`${k}:blueHit`] || 0)
+          : hits[k]
+  const blueOf = (k) =>
+    game === 'dlt'
+      ? `，后区命中${hits[`${k}:backHits`] || 0}/2`
+      : game === 'ssq'
+        ? `，${hits[`${k}:blueHit`] === 1 ? '蓝中' : '蓝未中'}`
+        : ''
   const segs = []
   const algoVal = redOf(algoKey)
   if (algoVal != null) segs.push(`${DIGEST_LABEL[algoKey]}命中${algoVal}${blueOf(algoKey)}`)
@@ -966,6 +1033,17 @@ export async function deepReviewWeekly(sql, games) {
         if (bLoss) {
           const fam = getFamily('backSignals', d.backSignals.keys, d.backSignals.weights)
           await saveReviewed('backSignals', fam, hedgeUpdate(fam, bLoss, { eta: 0.8 }))
+        }
+      } else if (game === 'ssq') {
+        const rLoss = meanLossByKeys('signals:ssq', 'redSignalLoss', d.redSignals.keys)
+        if (rLoss) {
+          const fam = getFamily('redSignals', d.redSignals.keys, d.redSignals.weights)
+          await saveReviewed('redSignals', fam, hedgeUpdate(fam, rLoss, { eta: 0.8 }))
+        }
+        const bLoss = meanLossByKeys('signals:ssq', 'blueSignalLoss', d.blueSignals.keys)
+        if (bLoss) {
+          const fam = getFamily('blueSignals', d.blueSignals.keys, d.blueSignals.weights)
+          await saveReviewed('blueSignals', fam, hedgeUpdate(fam, bLoss, { eta: 0.8 }))
         }
       }
       if (adjusted.length) {

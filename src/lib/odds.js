@@ -156,6 +156,65 @@ export const DLT_PRIZES = [
 ]
 
 // ---------------------------------------------------------------
+// 双色球：6/33 红球 + 1/16 蓝球
+// ---------------------------------------------------------------
+
+/** 红球组合数 C(33,6) = 1,107,568 */
+const SSQ_RED_COMBOS = nCr(33, 6)
+
+/** 全部单注数 = 1,107,568 × 16 = 17,721,088 */
+export const SSQ_TOTAL = SSQ_RED_COMBOS * 16
+
+/** 红球恰好命中 k 个的概率（k = 0…6），超几何分布 */
+const ssqRedHit = (k) => hypergeometric(k, 6, 6, 33)
+
+const SSQ_BLUE_HIT = 1 / 16
+const SSQ_BLUE_MISS = 15 / 16
+
+/** 统一构造双色球奖级项：补上 oneIn 与 combos，便于表格直接展示 */
+function ssqRow(level, condition, prob, prize, extra = {}) {
+  return {
+    level,
+    name: level,
+    condition,
+    prob,
+    oneIn: 1 / prob,
+    combos: Math.round(prob * SSQ_TOTAL),
+    prize,
+    ...extra,
+  }
+}
+
+/**
+ * 双色球六等奖级（单注 2 元）。
+ * 红球部分：P(命中 k 红) = C(6,k)·C(27,6−k)/C(33,6)；蓝球独立，命中 1/16。
+ * 四/五/六等奖是并集，各事件互斥，概率直接相加。
+ * 全部奖级概率之和 = 1,188,988 / 17,721,088 ≈ 0.067095 ≈ 1/14.90。
+ */
+export const SSQ_PRIZES = [
+  ssqRow('一等奖', '6 红 + 蓝球', ssqRedHit(6) * SSQ_BLUE_HIT, 5000000, {
+    prizeNote: '浮动奖，按保底 500 万估算',
+  }),
+  ssqRow('二等奖', '6 红（蓝球未中）', ssqRedHit(6) * SSQ_BLUE_MISS, 200000, {
+    prizeNote: '浮动奖，按 20 万估算',
+  }),
+  ssqRow('三等奖', '5 红 + 蓝球', ssqRedHit(5) * SSQ_BLUE_HIT, 3000),
+  ssqRow(
+    '四等奖',
+    '5 红（蓝球未中）或 4 红 + 蓝球',
+    ssqRedHit(5) * SSQ_BLUE_MISS + ssqRedHit(4) * SSQ_BLUE_HIT,
+    200,
+  ),
+  ssqRow(
+    '五等奖',
+    '4 红（蓝球未中）或 3 红 + 蓝球',
+    ssqRedHit(4) * SSQ_BLUE_MISS + ssqRedHit(3) * SSQ_BLUE_HIT,
+    10,
+  ),
+  ssqRow('六等奖', '蓝球命中且红球命中 0–2 个', (ssqRedHit(0) + ssqRedHit(1) + ssqRedHit(2)) * SSQ_BLUE_HIT, 5),
+]
+
+// ---------------------------------------------------------------
 // 福彩3D / 排列三：三位 0–9，共 10³ = 1000 个等可能开奖号码
 // ---------------------------------------------------------------
 //

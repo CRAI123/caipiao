@@ -108,7 +108,7 @@ export default function SSQDataManager({ draws, setDraws }) {
       <Card title="一键抓取开奖数据" tag="数据源：500.com 开奖 XML（备用：中国福彩网）">
         <p className="muted small">
           自动抓取最近若干期双色球开奖（期号、开奖日期、6 红 + 1 蓝）。
-          官网未开放跨域，本站通过 <code>/api/ssq-proxy</code> 转发。
+          官网未开放跨域，本站通过 <code>/api/dlt-proxy?game=ssq</code> 转发。
           双色球每周二、四、日开奖，共约 150 期/年。
         </p>
         <div className="row-actions">

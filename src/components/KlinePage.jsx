@@ -40,6 +40,29 @@ function buildSeries(lottery, chrono) {
     ]
   }
 
+  if (lottery === 'ssq') {
+    return [
+      {
+        key: 'redsum',
+        title: '红球和值 K 线',
+        tag: '理论均值 102',
+        unit: '',
+        wick: 0.35,
+        points: chrono.map((d) => ({ id: d.id, date: d.date, value: sumOf(d.red), span: spanOf(d.red) })),
+        hint: '6 个红球的和值近似正态，理论均值 102、标准差约 24。影线为红球跨度的 0.35 倍。',
+      },
+      {
+        key: 'blue',
+        title: '蓝球 K 线',
+        tag: '1 – 16',
+        unit: '',
+        wick: 0.2,
+        points: chrono.map((d) => ({ id: d.id, date: d.date, value: d.blue, span: 0 })),
+        hint: '蓝球是单个号码，没有真正的开高低收，这里把「上期→本期」的变化画成实体，方便看连号与折返。',
+      },
+    ]
+  }
+
   if (lottery === 'dlt') {
     return [
       {
@@ -212,6 +235,19 @@ export default function KlinePage({ lottery, draws, positions = POS_LABEL }) {
     [trendPoints, lottery],
   )
 
+  const ssqRedPoints = useMemo(
+    () => (lottery === 'ssq' ? trendPoints.map((d) => ({ id: d.id, date: d.date, label: d.id, hits: d.red })) : []),
+    [trendPoints, lottery],
+  )
+
+  const ssqBluePoints = useMemo(
+    () =>
+      lottery === 'ssq'
+        ? trendPoints.map((d) => ({ id: d.id, date: d.date, label: d.id, hits: [d.blue] }))
+        : [],
+    [trendPoints, lottery],
+  )
+
   const dltFrontPoints = useMemo(
     () => (lottery === 'dlt' ? trendPoints.map((d) => ({ id: d.id, date: d.date, label: d.id, hits: d.front })) : []),
     [trendPoints, lottery],
@@ -290,6 +326,29 @@ export default function KlinePage({ lottery, draws, positions = POS_LABEL }) {
             横向滚动看更早的期次。点住圆点可看到具体期号。
           </Note>
         </Card>
+      )}
+
+      {lottery === 'ssq' && (
+        <>
+          <Card title="红球走势连线（1 – 33）" tag={`近 ${trendN} 期`}>
+            <NumberTrend
+              rows={Array.from({ length: 33 }, (_, i) => i + 1)}
+              points={ssqRedPoints}
+              colorFor={() => RANGE_COLOR.red}
+              formatRow={(num) => String(num).padStart(2, '0')}
+            />
+            <Note>红球 6 个号码的逐期连线。连号、重号、斜连在图上会表现为相邻行的连续点。</Note>
+          </Card>
+          <Card title="蓝球走势连线（1 – 16）" tag={`近 ${trendN} 期`}>
+            <NumberTrend
+              rows={Array.from({ length: 16 }, (_, i) => i + 1)}
+              points={ssqBluePoints}
+              colorFor={() => RANGE_COLOR.blue}
+              formatRow={(num) => String(num).padStart(2, '0')}
+            />
+            <Note>蓝球只有 1 个号，单行上前后的连线反映的是相邻两期是否连号。</Note>
+          </Card>
+        </>
       )}
 
       {lottery === 'dlt' && (

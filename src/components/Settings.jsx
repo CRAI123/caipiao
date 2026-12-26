@@ -55,6 +55,7 @@ export default function Settings() {
     pl3: true,
     qxc: true,
     dlt: true,
+    ssq: true,
   })
   const [pushBusy, setPushBusy] = useState(false)
 
@@ -114,6 +115,7 @@ export default function Settings() {
             pl3: true,
             qxc: true,
             dlt: true,
+            ssq: true,
             ...pushCfg,
           })
         setAccess({ mode: 'neon', req, isAdmin: admins.some((a) => a.device_id === d.id) })
@@ -206,6 +208,7 @@ export default function Settings() {
         data.skipped?.pl3 && `排列三：${data.skipped.pl3}`,
         data.skipped?.qxc && `七星彩：${data.skipped.qxc}`,
         data.skipped?.dlt && `大乐透：${data.skipped.dlt}`,
+        data.skipped?.ssq && `双色球：${data.skipped.ssq}`,
       ]
         .filter(Boolean)
         .join('；')
@@ -390,6 +393,14 @@ export default function Settings() {
               onChange={(e) => setPush({ ...push, dlt: e.target.checked })}
             />{' '}
             推送大乐透
+          </label>
+          <label className="sync-badge" style={{ cursor: 'pointer' }}>
+            <input
+              type="checkbox"
+              checked={push.ssq}
+              onChange={(e) => setPush({ ...push, ssq: e.target.checked })}
+            />{' '}
+            推送双色球
           </label>
           <button className="tab-btn" onClick={() => savePush(false)} disabled={pushBusy}>保存</button>
           <button className="btn-primary" onClick={() => savePush(true)} disabled={pushBusy}>
