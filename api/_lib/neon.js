@@ -247,6 +247,23 @@ export async function ensureTables(sql) {
       reserved_tokens integer NOT NULL DEFAULT 0,
       updated_at timestamptz NOT NULL DEFAULT now()
     )`
+  // 每日全彩种巡检：一条记录 = 一天的巡检编排（程序基线 + 可选模型编排）
+  await sql`
+    CREATE TABLE IF NOT EXISTS agent_patrols (
+      day date PRIMARY KEY,
+      status text NOT NULL DEFAULT 'program_only',
+      brief jsonb NOT NULL,
+      plan jsonb,
+      model text,
+      model_calls integer NOT NULL DEFAULT 0,
+      tool_calls integer NOT NULL DEFAULT 0,
+      elapsed_ms integer NOT NULL DEFAULT 0,
+      usage jsonb,
+      cost jsonb,
+      stop_reason text,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      updated_at timestamptz NOT NULL DEFAULT now()
+    )`
 }
 
 /** 读取 admin_config 表的共享配置 */

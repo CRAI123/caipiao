@@ -27,6 +27,7 @@ import { syncOfficialDlt, toIssue5 } from './_lib/dltOfficial.js'
 import { syncOfficialSsq } from './_lib/ssqOfficial.js'
 import { KL8_PLAY, KL8_PLAY_LABEL } from '../src/lib/kl8Math.js'
 import { publishAfterBackfill, runAgentEvents } from './_lib/agent/index.js'
+import { runPatrol, collectBriefFromDb } from './_lib/agent/patrol.js'
 import { GAME_RULES } from './_lib/agent/rules.js'
 import { saveAgentConfig } from './_lib/agent/store.js'
 import { verifyAdminRequest } from './_lib/agent/auth.js'
@@ -75,6 +76,29 @@ export default async function handler(req, res) {
     } catch (e) {
       console.error('[daily-review] Agent 配置保存失败：', e?.message || e)
       return res.status(500).json({ error: e?.message || 'Agent 配置保存失败' })
+    }
+  }
+
+  if (req.query?.agent === 'patrol' || req.body?.agent === 'patrol') {
+    const patrolStarted = Date.now()
+    let pSql
+    try {
+      pSql = getSql()
+      await ensureTables(pSql)
+    } catch (e) {
+      return res.status(503).json({ error: `共享数据库不可用：${e.message}` })
+    }
+    const isCronP = Boolean(cronSecret) && req.headers.authorization === `Bearer ${cronSecret}`
+    let auth = { ok: isCronP, reason: isCronP ? null : '缺少管理员令牌' }
+    if (!auth.ok) auth = await verifyAdminRequest(req, pSql)
+    if (!auth.ok) return res.status(403).json({ error: `未授权：${auth.reason}`, manualDisabled: true })
+    try {
+      const report = await collectBriefFromDb(pSql)
+      const out = await runPatrol({ sql: pSql, report, allowModel: true })
+      return res.status(200).json({ ok: true, patrol: out, elapsedMs: Date.now() - patrolStarted })
+    } catch (e) {
+      console.error('[daily-review] 巡检执行失败：', e?.message || e)
+      return res.status(500).json({ error: e?.message || '巡检执行失败' })
     }
   }
 
@@ -177,11 +201,14 @@ export default async function handler(req, res) {
     // 回填完成后的只读快照 + 程序规则检查：正常期只写库、不调用模型；
     // 确认需要调查的异常才入队事件，由独立执行入口处理，不占用本函数的 60 秒预算。
     let agentCheck = null
+    let agentPatrol = null
     try {
       agentCheck = await withTimeout(publishAfterBackfill({ sql, drawsByGame: drawMap }), 9000)
+      // 夜间只写「程序基线 + 确定性排序」，不调用模型；模型编排留给受保护的独立入口
+      agentPatrol = await withTimeout(runPatrol({ sql, report: agentCheck, allowModel: false }), 6000)
     } catch (e) {
-      console.error('[daily-review] Agent 规则检查失败：', e?.message || e)
-      agentCheck = { error: String(e?.message || e) }
+      console.error('[daily-review] Agent 规则检查/巡检失败：', e?.message || e)
+      agentCheck = agentCheck || { error: String(e?.message || e) }
     }
 
     // 3. AI 自我复盘：有新打分才尝试（内部有 7 天 / 5 期门槛与超时保护）
@@ -291,6 +318,7 @@ export default async function handler(req, res) {
       prewarm,
       review,
       agentCheck,
+      agentPatrol,
       feishu,
       ...(isDry ? { card } : {}),
     })

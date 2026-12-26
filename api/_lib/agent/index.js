@@ -30,6 +30,7 @@ import {
 } from './store.js'
 import { createMeter } from '../meter.js'
 import { isLlmConfigured, resolveLlmSettings } from '../ai.js'
+import { loadPatrol } from './patrol.js'
 
 const safeJson = (v) => {
   if (v == null) return null
@@ -202,6 +203,7 @@ export async function publishAfterBackfill({ sql, drawsByGame = {}, now = Date.n
         status: verdict.status,
         checks: verdict.checks.length,
         issues: verdict.issues.map((i) => i.code),
+        issueList: verdict.issues.map((i) => ({ code: i.code, level: i.level, text: i.text })),
         queued,
       }
     } catch (e) {
@@ -401,10 +403,11 @@ export async function runAgentEvents({ sql, game = null, limit = 2, worker = 'ma
 /** 学习中心展示用状态（只读） */
 export async function agentOverview(sql, { game }) {
   const config = await loadAgentConfig(sql)
-  const [rule, events, pending] = await Promise.all([
+  const [rule, events, pending, patrol] = await Promise.all([
     latestRuleResult(sql, { game }),
     listEvents(sql, { game, limit: 8 }),
     countPending(sql, { game }),
+    loadPatrol(sql).catch(() => null),
   ])
   const llm = await resolveLlmSettings()
   return {
@@ -414,6 +417,7 @@ export async function agentOverview(sql, { game }) {
     llmReady: isLlmConfigured(llm),
     ruleResult: rule,
     events,
+    patrol,
     pending,
     auditVersion: AUDIT_VERSION,
     ruleVersion: RULE_VERSION,

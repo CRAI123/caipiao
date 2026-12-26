@@ -8,7 +8,7 @@
 // ============================================================
 import React, { useCallback, useEffect, useState } from 'react'
 import { Card, Note } from './common.jsx'
-import { getAgentReview, getAgentEvent, runAgentNow, setAgentConfig } from '../lib/api.js'
+import { getAgentReview, getAgentEvent, runAgentNow, runAgentPatrol, setAgentConfig } from '../lib/api.js'
 
 const KIND_LABEL = {
   BACKFILL_MISSING: '已开奖但未回填',
@@ -117,8 +117,26 @@ export default function AgentReview({ game }) {
     }
   }
 
-  async function toggleConfig(enabled) {
+  async function runPatrolNow() {
     if (!token) {
+      setMsg('请先填写管理员令牌')
+      return
+    }
+    setBusy('patrol')
+    setMsg('')
+    try {
+      const res = await runAgentPatrol({ token })
+      const p = res?.patrol
+      setMsg(p ? `巡检完成：${(p.plan?.summary || '').slice(0, 60)}（模型请求 ${p.modelCalls} 次）` : '巡检未返回结果')
+      await load()
+    } catch (e) {
+      setMsg(e?.message || '巡检失败')
+    } finally {
+      setBusy('')
+    }
+  }
+
+  async function toggleConfig(enabled) {    if (!token) {
       setMsg('请先填写管理员令牌')
       return
     }
@@ -169,6 +187,53 @@ export default function AgentReview({ game }) {
               关闭后不再新增任何模型请求，已入队事件保持待处理，不影响原有选号、兑奖、回填与自动权重。
             </Note>
           )}
+
+          {/* 每日全彩种巡检（程序基线 + 可选模型编排） */}
+          {(() => {
+            const p = data?.patrol
+            const plan = p?.plan
+            return (
+              <div style={{ marginTop: 12 }}>
+                <div className="learn-toolbar">
+                  <span className="mono small muted">
+                    今日巡检 {p?.day || '—'} ·{' '}
+                    {p ? (p.status === 'planned' ? '模型已编排' : p.status === 'fallback' ? '模型编排未采纳，用程序排序' : '程序基线') : '尚未生成'}
+                  </span>
+                  <button className="tab-btn" onClick={runPatrolNow} disabled={Boolean(busy) || !enabled}>
+                    {busy === 'patrol' ? '巡检中…' : '立即巡检（全彩种）'}
+                  </button>
+                </div>
+                {plan ? (
+                  <>
+                    <p className="small">{plan.summary}</p>
+                    {plan.priority?.length > 0 ? (
+                      <ol className="small" style={{ paddingLeft: 18 }}>
+                        {plan.priority.map((x, i) => (
+                          <li key={i}>
+                            <b>{KIND_LABEL[x.issue] || x.issue}</b>
+                            <span className="muted">（{x.game}）</span>：{x.reason}
+                            {x.action ? <span className="muted"> → {x.action}</span> : null}
+                          </li>
+                        ))}
+                      </ol>
+                    ) : (
+                      <p className="muted small">没有需要优先处理的项目。</p>
+                    )}
+                    {plan.missing?.length > 0 && <p className="muted small">还缺：{plan.missing.join('、')}</p>}
+                    <p className="muted small">
+                      编排来源：{plan.source === 'model' ? `模型 ${p.model || ''}` : '程序确定性排序'} · 模型请求 {p.modelCalls} 次 ·
+                      耗时 {(p.elapsedMs / 1000).toFixed(1)}s · 费用 {fmtCost(p.cost)}
+                      {p.stopReason && p.stopReason !== 'finished' ? ` · 停止原因 ${p.stopReason}` : ''}
+                    </p>
+                  </>
+                ) : (
+                  <p className="muted small">
+                    巡检在每天开奖回填后自动生成程序基线（不调用模型）；开启 Agent 后可点「立即巡检」让模型编排优先级。
+                  </p>
+                )}
+              </div>
+            )
+          })()}
 
           {/* 程序检查（与模型判断分开显示） */}
           <div className="table-scroll" style={{ marginTop: 10 }}>

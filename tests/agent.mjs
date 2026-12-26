@@ -30,6 +30,7 @@ import {
   saveRuleResult,
 } from '../api/_lib/agent/store.js'
 import { runAgentEvents, publishAfterBackfill } from '../api/_lib/agent/index.js'
+import { buildPatrolBrief, programPlan, validatePatrolPlan, runPatrol } from '../api/_lib/agent/patrol.js'
 import aiDeepHandler from '../api/ai-deep.js'
 import { v7Recommend } from '../src/lib/kl8V7.js'
 import { scoreBalls, pickBalanced, range, BALL_MAX } from '../src/lib/stats.js'
@@ -63,6 +64,7 @@ function makeDb({ predictions = {}, snapshots = {}, runs = {}, adminTokenHash = 
     eventRows: [...events],
     evidence: [],
     ledger: [],
+    patrols: [],
     budget: { requests: 0, tokens: 0, reserved_requests: 0, reserved_tokens: 0 },
     config: {},
     adminTokenHash,
@@ -140,6 +142,10 @@ function makeDb({ predictions = {}, snapshots = {}, runs = {}, adminTokenHash = 
     }
     if (/^INSERT INTO agent_ledger/.test(text)) {
       db.ledger.push({ eventId: v[0], action: v[4], name: v[5], ok: v[6], latencyMs: v[7] })
+      return []
+    }
+    if (/^INSERT INTO agent_patrols/.test(text)) {
+      db.patrols.push({ day: v[0], status: v[1], brief: JSON.parse(v[2]), plan: JSON.parse(v[3]), modelCalls: v[5], stopReason: v[10] })
       return []
     }
     if (/^INSERT INTO agent_budget/.test(text)) return []
@@ -1022,6 +1028,121 @@ await it('原有选号与统计输出与改动前基线逐位一致', () => {
   const stats = kl8PlayStats(KL8_PLAY)
   assert.equal(+stats.ev.toFixed(6), baseline.stats.ev)
   assert.equal(+stats.returnRate.toFixed(6), baseline.stats.returnRate)
+})
+
+// ────────────────────────── 07 全彩种巡检 ──────────────────────────
+section('07 全彩种巡检编排（程序基线 / 0 调用 / 模型编排 / 校验）')
+
+const patrolReport = {
+  kl8: { drawId: 2026345, status: 'warn', issueList: [{ code: 'CALL_COUNT_MISMATCH', level: 'warn', text: '13≠14' }], queued: 1 },
+  fc3d: { drawId: 2026345, status: 'error', issueList: [{ code: 'BACKFILL_MISSING', level: 'error', text: '1 条未回填' }], queued: 1 },
+  pl3: { drawId: 2026345, status: 'ok', issueList: [], queued: 0 },
+  qxc: { status: 'unknown', issueList: [] },
+  dlt: { drawId: 2026345, status: 'ok', issueList: [], queued: 0 },
+  ssq: { drawId: 2026345, status: 'ok', issueList: [], queued: 0 },
+}
+
+await it('巡检基线：六彩种齐全，硬错误排在最前，缺数据单列', () => {
+  const brief = buildPatrolBrief(patrolReport, Date.parse('2026-12-27T13:30:00Z'))
+  assert.equal(brief.games.length, 6)
+  assert.equal(brief.totals.issues, 2)
+  assert.equal(brief.totals.hardErrors, 1)
+  assert.equal(brief.totals.missingData, 1)
+  assert.equal(brief.order[0].game, 'fc3d', '硬错误必须排第一')
+  assert.equal(brief.order[1].game, 'kl8')
+  assert.equal(brief.day, '2026-12-27')
+  const plan = programPlan(brief)
+  assert.equal(plan.source, 'program')
+  assert.equal(plan.priority.length, 2)
+})
+
+await it('巡检：正常期不调用模型（0 次）', async () => {
+  const { sql } = makeDb()
+  let called = 0
+  const out = await runPatrol({
+    sql,
+    report: { kl8: { drawId: 1, status: 'ok', issueList: [] } },
+    allowModel: true,
+    gateway: async () => {
+      called += 1
+      return '{}'
+    },
+    config: { enabled: true, games: { kl8: true } },
+  })
+  assert.equal(called, 0)
+  assert.equal(out.modelCalls, 0)
+  assert.equal(out.status, 'program_only')
+  assert.equal(out.stopReason, 'no_issue')
+})
+
+await it('巡检：开关关闭时只写程序基线，不发请求', async () => {
+  const { sql } = makeDb()
+  let called = 0
+  const out = await runPatrol({
+    sql,
+    report: patrolReport,
+    allowModel: true,
+    gateway: async () => {
+      called += 1
+      return '{}'
+    },
+    config: { enabled: false, games: { kl8: true } },
+  })
+  assert.equal(called, 0)
+  assert.equal(out.stopReason, 'switch_off')
+  assert.equal(out.plan.source, 'program')
+})
+
+await it('巡检：夜间模式只写程序基线（allowModel=false）', async () => {
+  const { sql, db } = makeDb()
+  const out = await runPatrol({ sql, report: patrolReport, allowModel: false, config: { enabled: true, games: { kl8: true } } })
+  assert.equal(out.stopReason, 'deferred')
+  assert.equal(db.patrols.length, 1)
+  assert.equal(db.patrols[0].status, 'program_only')
+})
+
+await it('巡检：模型编排合规则采纳；越界彩种/检查项被拒绝', async () => {
+  const { sql, db } = makeDb()
+  const good = JSON.stringify({
+    summary: '先处理福彩3D回填，再核对快乐8调用计数',
+    priority: [
+      { game: 'fc3d', issue: 'BACKFILL_MISSING', reason: '已开奖但未回填，影响次日推送', action: '重跑夜间打分' },
+      { game: 'kl8', issue: 'CALL_COUNT_MISMATCH', reason: '计数与阶段不符', action: '核对 byStage' },
+    ],
+  })
+  const out = await runPatrol({
+    sql,
+    report: patrolReport,
+    allowModel: true,
+    gateway: async () => good,
+    config: { enabled: true, games: { kl8: true }, dailyRequests: 60, dailyTokens: 120000 },
+  })
+  assert.equal(out.status, 'planned')
+  assert.equal(out.plan.source, 'model')
+  assert.equal(out.plan.priority.length, 2)
+  assert.equal(out.modelCalls, 1)
+  assert.equal(db.patrols.length, 1)
+  assert.equal(db.patrols[0].status, 'planned')
+
+  const bad = JSON.stringify({ summary: 'x', priority: [{ game: 'xx', issue: 'Y', reason: 'r', action: 'a' }] })
+  const out2 = await runPatrol({
+    sql,
+    report: patrolReport,
+    allowModel: true,
+    gateway: async () => bad,
+    config: { enabled: true, games: { kl8: true }, dailyRequests: 60, dailyTokens: 120000 },
+  })
+  assert.equal(out2.status, 'fallback')
+  assert.equal(out2.plan.source, 'program', '不合规时必须回退到程序排序')
+  assert.equal(out2.modelCalls, 2, '最多 2 次请求后停止')
+})
+
+await it('巡检校验：多余字段 / 该彩种没有的检查项 / 字段超长一律拒绝', () => {
+  const brief = buildPatrolBrief(patrolReport)
+  assert.equal(validatePatrolPlan({ summary: 'ok', priority: [], extra: 1 }, brief).ok, false)
+  assert.equal(validatePatrolPlan({ summary: 'ok', priority: [{ game: 'pl3', issue: 'BACKFILL_MISSING', reason: 'r', action: 'a' }] }, brief).ok, false)
+  assert.equal(validatePatrolPlan({ summary: 'ok', priority: [{ game: 'kl8', issue: 'CALL_COUNT_MISMATCH', reason: 'r'.repeat(200), action: 'a' }] }, brief).ok, false)
+  assert.equal(validatePatrolPlan({ summary: 'ok', priority: [] }, brief).ok, true)
 })
 
 // ────────────────────────── 汇总 ──────────────────────────

@@ -166,3 +166,12 @@ export async function setAgentConfig({ patch, token }) {
     body: JSON.stringify({ agent: 'config', patch, adminToken: token || '' }),
   })
 }
+
+/** 立即执行一次全彩种巡检编排（需管理员令牌；只读，不改任何数据） */
+export async function runAgentPatrol({ token }) {
+  return apiFetch('/api/daily-review', {
+    method: 'POST',
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    body: JSON.stringify({ agent: 'patrol', adminToken: token || '' }),
+  })
+}
