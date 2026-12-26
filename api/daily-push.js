@@ -467,7 +467,7 @@ export async function buildDigitAi({ game, label, draws, sql, llm }) {
       rounds: [
         {
           name: '算法候选终选',
-          text: summaryText || (is5 ? '推送端单轮终选（池内直选 5 注）' : '推送端单轮终选（池内 3 + 2 + 1）'),
+          text: summaryText || (is7 ? '推送端单轮终选（池内直选 5 注）' : '推送端单轮终选（池内 3 + 2 + 1）'),
         },
       ],
       roundCount: 1,
@@ -483,7 +483,7 @@ export async function buildDigitAi({ game, label, draws, sql, llm }) {
       summary: summaryText,
     }
   } catch (e) {
-    return { ...base, note: `AI 终选失败（${e.message || e}），已回退算法前${is5 ? '五' : '三'}` }
+    return { ...base, note: `AI 终选失败（${e.message || e}），已回退算法前${is7 ? '五' : '三'}` }
   }
 }
 
@@ -784,14 +784,29 @@ const DISCLAIMER = {
 const red = (s) => `<font color='red'>${s}</font>`
 const grey = (s) => `<font color='grey'>${s}</font>`
 
+// 卡片署名的模型分工（由调用方按当前配置写入，快乐8 单独一行）
+let MODEL_LINE = ''
+const KL8_MODEL_LINE =
+  '模型：GPT-6.1 Terra / GPT-6 Sol / GPT-6.3 Astra 三模型并行 · GPT-6 Sol 独立复核 · 概率由程序精确核算'
+function setModelLine(main, review) {
+  MODEL_LINE = `模型：${main}（主分析）· ${review}（独立复核）· 算法候选池约束 · 概率由程序精确核算`
+}
+
 /** 飞书卡片：一个彩种一张卡 */
-function buildCard({ title, template, blocks, warning }) {
+function buildCard({ title, template, blocks, warning, byline }) {
+  const sign = byline === undefined ? MODEL_LINE : byline
   return {
     msg_type: 'interactive',
     card: {
       config: { wide_screen_mode: true },
       header: { template, title: { tag: 'plain_text', content: title } },
-      elements: [...(warning ? [warning, HR] : []), ...blocks, { tag: 'hr' }, DISCLAIMER],
+      elements: [
+        ...(warning ? [warning, HR] : []),
+        ...blocks,
+        ...(sign ? [HR, line(grey(`🔎 ${sign}`)), line(grey('模型只提升解读一致性与可读性，不改变任何一期的中奖概率；以上数字均由程序按组合数学算出。'))] : []),
+        { tag: 'hr' },
+        DISCLAIMER,
+      ],
     },
   }
 }
@@ -805,6 +820,7 @@ function buildKl8Card(kl8, ai, title, warning, hits = null) {
   const picks = kl8.picks.map(pad).join(' ')
   const firstPrize = Math.round(comb(BALL_MAX, KL8_PLAY) / comb(20, KL8_PLAY))
   return buildCard({
+    byline: KL8_MODEL_LINE,
     title,
     template: 'blue',
     warning,
@@ -1198,6 +1214,7 @@ export default async function handler(req, res) {
     let llm = null
     try {
       llm = await resolveLlmSettings()
+      setModelLine(llm.llmModel, llm.llmReviewModel || 'gpt-6-sol')
     } catch (e) {
       console.error('[daily-push] 读取大模型配置失败：', e.message)
     }
