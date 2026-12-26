@@ -505,7 +505,9 @@ export default function Predict({ draws, onRefreshData }) {
       {deep && (
         <Card
           title={`🔬 多模型流水线分析 · 第 ${deep.nextId} 期 · ${deep.stats.label}`}
-          tag={`${deep.cached ? '全站共享 · 首位生成' : '本期首位生成'} · 共 ${deep.calls} 轮 流水线分析（独立 ${deep.round1}/9 + 复核 ${deep.round2}/3）· ${(deep.elapsedMs / 1000).toFixed(1)} 秒`}
+          tag={`${deep.cached ? '全站共享 · 首位生成' : '本期首位生成'} · ${
+            deep.cached ? `本次新增 0 次请求（复用缓存，原生成 ${deep.calls} 次）` : `实际请求 ${deep.calls} 次（首轮 9 + 复核 3 + 终审 1 + 独立复核 1）`
+          } · ${((deep.elapsedMs || 0) / 1000).toFixed(1)} 秒`}
         >
           {deep.final10?.length ? (
             <>
@@ -662,7 +664,7 @@ export default function Predict({ draws, onRefreshData }) {
           </Note>
 
           <Note tone="warn">
-            深度分析共调用 {deep.calls} 次大模型（3 模型 × 3 温度 + 3 次复核），并附 60 期严格前推回测。
+            深度分析共发出 {deep.calls} 次大模型请求（首轮 3 模型 × 3 温度 = 9 次、复核 3 次、终审 1 次、独立复核 1 次），并附 60 期严格前推回测。
             轮次和耗时增加的是<b>结论的稳定性与可核查性</b>，不是中奖概率；每期每号仍是 25%，
             {deep.stats.label}头奖概率仍是 1 / {deep.stats.firstPrize.toLocaleString()}。回测若显示无优势，就按无优势理解。
           </Note>

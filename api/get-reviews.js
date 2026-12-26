@@ -2,9 +2,38 @@
 // 拉取每日 AI 复盘记录，供前端展示
 import { getSql, ensureTables } from './_lib/neon.js'
 import { applyCors } from './_lib/http.js'
+import { agentOverview } from './_lib/agent/index.js'
+import { eventDetail } from './_lib/agent/store.js'
+import { GAME_RULES } from './_lib/agent/rules.js'
+import { verifyAdminRequest } from './_lib/agent/auth.js'
 
 export default async function handler(req, res) {
   if (applyCors(req, res)) return
+
+  // GET /api/get-reviews?agent=1&game=kl8[&event=<id>]
+  // 复盘 Agent：默认返回状态 + 最近事件 + 待处理数；展开时间线/证据/调用账本需管理员令牌
+  if (req.query?.agent) {
+    if (!process.env.DATABASE_URL) return res.status(200).json({ ok: false, error: 'no_db' })
+    try {
+      const sql = getSql()
+      await ensureTables(sql)
+      const game = GAME_RULES[String(req.query.game || '')] ? String(req.query.game) : 'kl8'
+      if (req.query.event) {
+        const auth = await verifyAdminRequest(req, sql)
+        if (!auth.ok) {
+          return res.status(200).json({ ok: false, requiresAdmin: true, error: auth.reason })
+        }
+        const detail = await eventDetail(sql, req.query.event)
+        return res.status(200).json({ ok: true, game, detail })
+      }
+      const overview = await agentOverview(sql, { game })
+      return res.status(200).json({ ok: true, ...overview })
+    } catch (e) {
+      console.error('get-reviews agent error:', e)
+      return res.status(500).json({ ok: false, error: e?.message || 'Agent 状态读取失败' })
+    }
+  }
+
   // GET /api/get-reviews?learning=1&game=kl8 —— 学习中心数据（状态/近60期打分/笔记）
   if (req.query?.learning) {
     if (!process.env.DATABASE_URL) return res.status(200).json({ error: 'no_db' })

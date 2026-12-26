@@ -596,13 +596,18 @@ export async function scoreAndLearn(sql, game, draws) {
 
 /**
  * 本期 algo/ai/hedge 行批量 upsert（已打分的历史行不覆盖）。
- * rows: [{ source, picks }]；失败仅 console.error，绝不 throw。
+ * rows: [{ source, picks, play?, meta? }]；失败仅 console.error，绝不 throw。
+ *
+ * 同时写一份审计快照 audit_prediction_snapshots：按「彩种 + 期号 + 玩法 + 来源」独立保存，
+ * 避免 learning_predictions 以 (game, draw_id, source) 为键时同期不同玩法互相覆盖。
+ * 快照只保留第一次写入的内容（开奖前最接近原始的证据）；之后的重算由规则检查识别为不一致。
  */
-export async function persistPredictions(sql, game, drawId, rows) {
+export async function persistPredictions(sql, game, drawId, rows, opts = {}) {
   if (!sql || !Array.isArray(rows)) return
+  const snapshotVersion = String(opts.snapshotVersion || 'v1')
   for (const r of rows) {
+    const json = JSON.stringify(r.picks ?? null)
     try {
-      const json = JSON.stringify(r.picks ?? null)
       await sql`
         INSERT INTO learning_predictions (game, draw_id, source, picks, updated_at)
         VALUES (${game}, ${Number(drawId)}, ${r.source}, ${json}::jsonb, now())
@@ -611,6 +616,24 @@ export async function persistPredictions(sql, game, drawId, rows) {
           WHERE learning_predictions.scored = false`
     } catch (e) {
       console.error(`[learning] persistPredictions ${game}/${r?.source} 失败：`, e?.message || e)
+    }
+    try {
+      const play = Number.isInteger(r.play) ? r.play : Number.isInteger(opts.play) ? opts.play : 0
+      const meta = {
+        ...(opts.meta || {}),
+        ...(r.meta || {}),
+        at: (opts.meta?.at || r.meta?.at || new Date().toISOString()),
+        play,
+        source: r.source,
+      }
+      await sql`
+        INSERT INTO audit_prediction_snapshots (game, draw_id, play, source, picks, meta, snapshot_version)
+        VALUES (${game}, ${Number(drawId)}, ${play}, ${r.source}, ${json}::jsonb,
+                ${JSON.stringify(meta)}::jsonb, ${snapshotVersion})
+        ON CONFLICT (game, draw_id, play, source) DO NOTHING`
+    } catch (e) {
+      // 老库可能还没有该表：快照失败不影响打分主流程
+      console.warn(`[learning] 审计快照 ${game}/${r?.source} 未写入：`, e?.message || e)
     }
   }
 }

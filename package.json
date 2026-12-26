@@ -12,6 +12,7 @@
     "preview": "vite preview",
     "test:kl8": "node tests/kl8-acceptance.mjs",
     "test:ai": "node tests/ai-review.mjs",
+    "test:agent": "node tests/agent.mjs",
     "android:sync": "npm run build && cap sync android"
   },
   "dependencies": {

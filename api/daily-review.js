@@ -26,6 +26,10 @@ import { buildKl8, buildKl8Ai, buildDigitAi, KL8_SCHEMA } from './daily-push.js'
 import { syncOfficialDlt, toIssue5 } from './_lib/dltOfficial.js'
 import { syncOfficialSsq } from './_lib/ssqOfficial.js'
 import { KL8_PLAY, KL8_PLAY_LABEL } from '../src/lib/kl8Math.js'
+import { publishAfterBackfill, runAgentEvents } from './_lib/agent/index.js'
+import { GAME_RULES } from './_lib/agent/rules.js'
+import { saveAgentConfig } from './_lib/agent/store.js'
+import { verifyAdminRequest } from './_lib/agent/auth.js'
 
 export const config = { maxDuration: 60 }
 
@@ -49,6 +53,54 @@ export default async function handler(req, res) {
   const cronSecret = process.env.CRON_SECRET
   if (cronSecret && req.method === 'GET' && !isTest && req.headers.authorization !== `Bearer ${cronSecret}`) {
     return res.status(401).json({ error: '未授权' })
+  }
+
+  // ── 只读复盘 Agent：独立执行入口（不串进夜间学习主流程）──
+  // 鉴权：定时任务用 CRON_SECRET；人工用管理员令牌（Authorization: Bearer <管理员令牌>）。
+  // 两者都不满足时直接关闭手动执行，不能靠 POST / test 参数或设备号绕过。
+  if (req.body?.agent === 'config' || req.query?.agent === 'config') {
+    let cfgSql
+    try {
+      cfgSql = getSql()
+      await ensureTables(cfgSql)
+    } catch (e) {
+      return res.status(503).json({ error: `共享数据库不可用：${e.message}` })
+    }
+    const auth = await verifyAdminRequest(req, cfgSql)
+    if (!auth.ok) return res.status(403).json({ error: `未授权：${auth.reason}`, manualDisabled: true })
+    try {
+      const patch = req.body?.patch && typeof req.body.patch === 'object' ? req.body.patch : {}
+      const next = await saveAgentConfig(cfgSql, patch)
+      return res.status(200).json({ ok: true, config: next })
+    } catch (e) {
+      console.error('[daily-review] Agent 配置保存失败：', e?.message || e)
+      return res.status(500).json({ error: e?.message || 'Agent 配置保存失败' })
+    }
+  }
+
+  if (req.query?.agent === 'run' || req.body?.agent === 'run') {
+    const agentStarted = Date.now()
+    let agentSql
+    try {
+      agentSql = getSql()
+      await ensureTables(agentSql)
+    } catch (e) {
+      return res.status(503).json({ error: `共享数据库不可用：${e.message}` })
+    }
+    const isCron = Boolean(cronSecret) && req.headers.authorization === `Bearer ${cronSecret}`
+    let auth = { ok: isCron, reason: isCron ? null : '缺少管理员令牌' }
+    if (!auth.ok) auth = await verifyAdminRequest(req, agentSql)
+    if (!auth.ok) return res.status(403).json({ error: `未授权：${auth.reason}`, manualDisabled: true })
+    const rawGame = String(req.query?.game || req.body?.game || '')
+    const game = GAME_RULES[rawGame] ? rawGame : null
+    const limit = Math.min(3, Math.max(1, Number(req.query?.limit || req.body?.limit) || 2))
+    try {
+      const out = await runAgentEvents({ sql: agentSql, game, limit, worker: isCron ? 'cron' : 'manual' })
+      return res.status(200).json({ ok: true, agent: out, elapsedMs: Date.now() - agentStarted })
+    } catch (e) {
+      console.error('[daily-review] Agent 执行失败：', e?.message || e)
+      return res.status(500).json({ error: e?.message || 'Agent 执行失败' })
+    }
   }
 
   const started = Date.now()
@@ -121,6 +173,16 @@ export default async function handler(req, res) {
       learning[g] = await scoreAndLearn(sql, g, d)
     }
     const scoredGames = GAMES.filter((g) => learning[g] && learning[g].skipped === false)
+
+    // 回填完成后的只读快照 + 程序规则检查：正常期只写库、不调用模型；
+    // 确认需要调查的异常才入队事件，由独立执行入口处理，不占用本函数的 60 秒预算。
+    let agentCheck = null
+    try {
+      agentCheck = await withTimeout(publishAfterBackfill({ sql, drawsByGame: drawMap }), 9000)
+    } catch (e) {
+      console.error('[daily-review] Agent 规则检查失败：', e?.message || e)
+      agentCheck = { error: String(e?.message || e) }
+    }
 
     // 3. AI 自我复盘：有新打分才尝试（内部有 7 天 / 5 期门槛与超时保护）
     //    ?advice=1 为手动测试开关：即使本期没有新打分也生成一次改善建议
@@ -228,6 +290,7 @@ export default async function handler(req, res) {
       advice: note?.note || adviceText || '',
       prewarm,
       review,
+      agentCheck,
       feishu,
       ...(isDry ? { card } : {}),
     })

@@ -5,6 +5,7 @@
 // ============================================================
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import AIPostDrawReview from './AIPostDrawReview.jsx'
+import AgentReview from './AgentReview.jsx'
 import { Card, Note } from './common.jsx'
 import { readLearning, normEntropy } from '../lib/learning.js'
 import { KL8_PLAY } from '../lib/kl8Math.js'
@@ -708,6 +709,8 @@ function LearningCenterInner({ game }) {
           <NotesCard notes={data.notes} />
         </>
       )}
+
+      <AgentReview game={game} />
     </div>
   )
 }

@@ -20,8 +20,10 @@ const DEFAULTS = {
   // 大模型 API（OpenAI 兼容 /chat/completions）
   // 主模型 gpt-6.1-terra 负责各彩种分析与终选；复核模型 gpt-6-sol 只做独立复核
   // 快乐8 使用自己的三模型组合，不跟随这里的设置
+  // ⚠️ 密钥不写进代码、也不进构建产物：由管理员在「设置」页保存到云端共享配置，
+  //    或在服务端配置环境变量 LLM_API_KEY。未配置时模型相关功能自动停用。
   llmBaseUrl: 'https://3hdmx.com/v1',
-  llmKey: 'sk-MJ2pd89yHDkjYUo6jtJ5cskUPlnbMwhbaBkX7Pgm6G7k74W1',
+  llmKey: '',
   llmModel: 'gpt-6.1-terra',
   llmReviewModel: 'gpt-6-sol',
   // 飞书多维表格（Base）

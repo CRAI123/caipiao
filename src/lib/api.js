@@ -134,3 +134,35 @@ export async function syncSsqOfficial() {
     body: JSON.stringify({ action: 'backfill' }),
   })
 }
+
+// ── 开奖后复盘 Agent（只读）──────────────────────────────────────────
+/** 复盘 Agent 状态：开关、最近规则检查、最近事件、待处理数 */
+export async function getAgentReview(game) {
+  return apiFetch(`/api/get-reviews?agent=1&game=${encodeURIComponent(game)}`)
+}
+
+/** 事件时间线 / 证据 / 调用账本（需管理员令牌） */
+export async function getAgentEvent({ game, eventId, token }) {
+  return apiFetch(
+    `/api/get-reviews?agent=1&game=${encodeURIComponent(game)}&event=${encodeURIComponent(eventId)}`,
+    { headers: token ? { Authorization: `Bearer ${token}` } : {} },
+  )
+}
+
+/** 手动消费待处理事件（需管理员令牌；未授权时服务端直接拒绝） */
+export async function runAgentNow({ game, token, limit = 1 }) {
+  return apiFetch('/api/daily-review', {
+    method: 'POST',
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    body: JSON.stringify({ agent: 'run', game, limit }),
+  })
+}
+
+/** 保存复盘 Agent 配置（需管理员令牌）：总开关 / 分彩种开关 / 每日额度 */
+export async function setAgentConfig({ patch, token }) {
+  return apiFetch('/api/daily-review', {
+    method: 'POST',
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    body: JSON.stringify({ agent: 'config', patch, adminToken: token || '' }),
+  })
+}

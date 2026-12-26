@@ -22,7 +22,8 @@ import {
 import { v7Recommend } from '../src/lib/kl8V7.js'
 import { kl8PlayStats, KL8_PLAY_LABEL } from '../src/lib/kl8Math.js'
 import { kl8Calibration } from '../src/lib/kl8Calib.js'
-import { resolveLlmSettings, callAi } from './_lib/ai.js'
+import { resolveLlmSettings } from './_lib/ai.js'
+import { createMeter } from './_lib/meter.js'
 import { applyCors } from './_lib/http.js'
 import { getSql, ensureTables } from './_lib/neon.js'
 import { loadLearning, persistPredictions } from './_lib/learning.js'
@@ -251,22 +252,47 @@ function finalize10(pool, voteMap, hitsMap, play = 10, mix = [0.55, 0.45]) {
   return picked.sort((a, b) => a.n - b.n)
 }
 
-/** 单次调用，解析失败降温度重试一次 */
-async function askOnce(llm, model, messages, temperature, maxTokens = 900) {
+/** 单次调用，解析失败降温度重试一次（请求次数由 meter 在真正发请求的位置统计） */
+async function askOnce(meter, llm, model, messages, temperature, { maxTokens = 900, stage = 'round1' } = {}) {
   for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      const raw = await callAi(
-        { ...llm, llmModel: model },
-        messages,
-        { maxTokens, temperature: attempt ? Math.max(0.3, temperature - 0.4) : temperature },
-      )
-      const obj = extractJson(raw)
-      if (obj && Array.isArray(obj.picks)) return obj
-    } catch {
-      /* 重试 */
-    }
+    const r = await meter.request({
+      stage,
+      model,
+      settings: llm,
+      messages,
+      maxTokens,
+      temperature: attempt ? Math.max(0.3, temperature - 0.4) : temperature,
+      attempt,
+      parse: (text) => {
+        const obj = extractJson(text)
+        return obj && Array.isArray(obj.picks) ? obj : null
+      },
+    })
+    if (r.ok && r.parsed) return r.parsed
+    // 未配置密钥属于环境问题，重试没有意义
+    if (r.configError) return null
   }
   return null
+}
+
+/** 缓存复用时的调用统计：本次新增请求 0，原生成成本另列 */
+export function cachedCallStats(result) {
+  const prev = result?.callStats || null
+  const original = prev && prev.requests != null ? prev.requests : typeof result?.calls === 'number' ? result.calls : null
+  return {
+    kind: 'workflow',
+    game: 'kl8',
+    issue: result?.nextId ?? null,
+    play: result?.play ?? null,
+    newRequests: 0,
+    cached: 1,
+    servedFromCache: true,
+    originalRequests: original,
+    originalUsage: prev?.usage || null,
+    originalCost: prev?.cost || null,
+    usage: { status: 'unknown', requestsWithUsage: 0, requestsWithoutUsage: 0 },
+    cost: { status: 'unknown', amount: null, note: '缓存复用，本次未新增请求与费用' },
+  }
 }
 
 export default async function handler(req, res) {
@@ -355,6 +381,8 @@ export default async function handler(req, res) {
     const k = Math.min(10, Math.max(1, Number(play) || 10))
     const history = draws.slice(0, 200)
     const nextId = history[0].id + 1
+    // 请求级计量：每一次真正发出的大模型请求都会在 meter 里记一行
+    const meter = createMeter({ kind: 'workflow', game: 'kl8', issue: nextId, play: k })
 
     try {
       sqlRef = getSql()
@@ -397,6 +425,8 @@ export default async function handler(req, res) {
             owner: row.device_id,
             cachedAt: row.created_at,
             ...row.result,
+            newRequests: 0,
+            callStats: cachedCallStats(row.result),
           })
         }
         return res.status(409).json({
@@ -418,6 +448,8 @@ export default async function handler(req, res) {
             owner: again.device_id,
             cachedAt: again.created_at,
             ...again.result,
+            newRequests: 0,
+            callStats: cachedCallStats(again.result),
           })
         }
         return res.status(409).json({
@@ -476,7 +508,9 @@ ${schemaPrompt(k)}`
     for (const m of MODELS) {
       for (const t of TEMPS) {
         round1Tasks.push(
-          askOnce(llm, m.id, withRole(messages1, m), t).then((obj) => (obj ? { model: m, obj, temp: t } : null)),
+          askOnce(meter, llm, m.id, withRole(messages1, m), t, { stage: 'round1' }).then((obj) =>
+            obj ? { model: m, obj, temp: t } : null,
+          ),
         )
       }
     }
@@ -491,7 +525,13 @@ ${schemaPrompt(k)}`
       })
       .filter(Boolean)
     if (!round1.length) {
-      return res.status(502).json({ error: '第一轮 9 次分析均未返回有效号码，请稍后重试' })
+      const failedStats = meter.summary()
+      return res.status(502).json({
+        error: '第一轮 9 次分析均未返回有效号码，请稍后重试',
+        // 首轮全失败：只统计真正发出并失败/解析失败的请求，不计未执行的后续步骤
+        calls: failedStats.requests,
+        callStats: failedStats,
+      })
     }
 
     // 第一轮共识（按模型×温度学习权重计票）
@@ -528,7 +568,11 @@ ${schemaPrompt(k)}`
       },
     ]
     const round2Raw = await Promise.all(
-      MODELS.map((m) => askOnce(llm, m.id, withRole(messages2, m), 0.5).then((obj) => (obj ? { model: m, obj } : null))),
+      MODELS.map((m) =>
+        askOnce(meter, llm, m.id, withRole(messages2, m), 0.5, { stage: 'round2' }).then((obj) =>
+          obj ? { model: m, obj } : null,
+        ),
+      ),
     )
     const round2 = round2Raw
       .filter(Boolean)
@@ -599,12 +643,23 @@ ${schemaPrompt(k)}`
       let judge = null
       let judgeRaw = ''
       for (let attempt = 0; attempt < 2 && !judge; attempt++) {
-        judgeRaw = await callAi({ ...llm, llmModel: judgeModel }, messages3, {
+        const r = await meter.request({
+          stage: 'judge',
+          model: judgeModel,
+          settings: llm,
+          messages: messages3,
           maxTokens: 900,
           temperature: attempt ? 0.1 : 0.3,
+          attempt,
+          parse: (text) => {
+            const obj = extractJson(text)
+            return obj && Array.isArray(obj.picks) ? obj : null
+          },
         })
-        const obj = extractJson(judgeRaw)
-        if (obj && Array.isArray(obj.picks)) judge = obj
+        if (r.ok && r.parsed) judge = r.parsed
+        else if (!r.ok) judgeRaw = r.error
+        else judgeRaw = r.text
+        if (r.configError) break
       }
       if (!judge) console.error('[ai-deep] 终审返回无法解析：', String(judgeRaw).slice(0, 300))
       const picked = [...new Set((judge?.picks || []).map(Number))]
@@ -640,9 +695,11 @@ ${schemaPrompt(k)}`
     const probabilities = kl8Rates(k)
     let reviewAudit = null
     try {
-      const reviewText = await callAi(
-        { ...llm, llmModel: KL8_REVIEW_MODEL },
-        [
+      const r = await meter.request({
+        stage: 'review',
+        model: KL8_REVIEW_MODEL,
+        settings: llm,
+        messages: [
           { role: 'system', content: REVIEW_PROMPT },
           {
             role: 'user',
@@ -656,12 +713,16 @@ ${schemaPrompt(k)}`
             }),
           },
         ],
-        { maxTokens: 700, temperature: 0 },
-      )
-      reviewAudit = parseReview(reviewText)
+        maxTokens: 700,
+        temperature: 0,
+      })
+      if (!r.ok) throw new Error(r.error)
+      reviewAudit = parseReview(r.text)
     } catch (e) {
       reviewAudit = { verdict: 'NEED_DATA', errors: [], note: `复核调用失败：${String(e.message || e).slice(0, 40)}` }
     }
+    // 实际请求次数（首轮 9 + 复核 3 + 终审 1 + 独立复核 1 = 14；重试另行计入）
+    const callStats = meter.summary()
 
     const payload = {
       mode: 'deep',
@@ -674,7 +735,9 @@ ${schemaPrompt(k)}`
       nextId,
       play: k,
       models: MODELS.map((m) => m.id),
-      calls: MODELS.length * TEMPS.length + MODELS.length + 1,
+      // calls 为本次实际发出的请求次数（保留数字，兼容既有调用方）；明细见 callStats
+      calls: callStats.requests,
+      callStats,
       round1: round1.length,
       round2: round2.length,
       elapsedMs: Date.now() - started,
@@ -746,11 +809,22 @@ ${schemaPrompt(k)}`
           const id = r.model.id
           if (!byModel.has(id)) byModel.set(id, r.picks)
         }
-        const rowsToStore = [{ source: 'ai:site', picks: finalTen }]
+        const rowsToStore = [{ source: 'ai:site', picks: finalTen, play: k }]
         for (const [id, picks] of byModel) {
-          if (Array.isArray(picks) && picks.length) rowsToStore.push({ source: `ai:model:${id}`, picks })
+          if (Array.isArray(picks) && picks.length)
+            rowsToStore.push({
+              source: `ai:model:${id}`,
+              picks,
+              play: k,
+              // 留存口径：这是首轮该模型「第一次有效输出」的那次温度结果，不是三轮完整表现
+              meta: { round: 1, recordedTemp: round1.find((r) => r.model.id === id)?.temp ?? null, schema: SCHEMA },
+            })
         }
-        await persistPredictions(sqlRef, 'kl8', nextId, rowsToStore)
+        await persistPredictions(sqlRef, 'kl8', nextId, rowsToStore, {
+          play: k,
+          snapshotVersion: `workflow-v${SCHEMA}`,
+          meta: { at: new Date().toISOString(), schema: SCHEMA, promptVersion: PROMPT_VERSION, play: k },
+        })
       }
     } catch (e) {
       console.warn('ai-deep: 写入学习预测失败：', e.message)
