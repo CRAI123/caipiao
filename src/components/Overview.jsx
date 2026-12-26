@@ -1,6 +1,7 @@
-// 总览页 —— 最新开奖、关键指标、数据速览
+// 总览页 —— 数据状态、最新开奖、关键指标、数据速览
 import React from 'react'
 import { Ball, DrawBalls, Card, StatCard, Note, Seal } from './common.jsx'
+import KL8StatusPanel from './KL8StatusPanel.jsx'
 import {
   ballFrequency,
   ballMissing,
@@ -10,7 +11,7 @@ import {
   takeLatest,
 } from '../lib/stats.js'
 
-export default function Overview({ draws }) {
+export default function Overview({ draws, onGoData }) {
   const latest = draws[0]
   const freq = ballFrequency(draws, 30)
   const missing = ballMissing(draws, 100)
@@ -30,6 +31,8 @@ export default function Overview({ draws }) {
 
   return (
     <div className="page">
+      <KL8StatusPanel draws={draws} onGoData={onGoData} />
+
       <Card title="最新一期" tag={`第 ${latest.id} 期${latest.date ? ' · ' + latest.date : ''} · 20 个开奖号`}>
         <div className="latest-row">
           <DrawBalls draw={latest} size="md" />

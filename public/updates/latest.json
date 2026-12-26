@@ -1,11 +1,11 @@
 {
-    "version":  "0.1.56",
-    "notes":  "研彩室 0.1.56",
-    "pub_date":  "2026-12-26T12:10:09Z",
+    "version":  "0.1.57",
+    "notes":  "研彩室 0.1.57",
+    "pub_date":  "2026-12-26T13:13:33Z",
     "platforms":  {
                       "windows-x86_64":  {
-                                             "signature":  "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVURjVRK0lCRk9IYWRzdnBWc3RnbzJPM0svWWt1d0VIa28wSVV5bmZXZU9GMGJlWVppN2Y5V0YrS2JWN0paWVdKdVhKY2F5WUdlakNaVnpZSUkyRlRRakUrWFo0dEY1REFVPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4Mjg3MDA4CWZpbGU656CU5b2p5a6kXzAuMS41Nl94NjQtc2V0dXAuZXhlCXZlcnNpb246MC4xLjU2CjNEb3d4eTJvTGpsUyttVlZQQkxuSCtTVmduODZqRUxLNWtQb2xqTStNdnVYRjdoSXVXay9RVCtZblBmR3g2NU1CNlBuUDlwaE1FYXB0SnpKY283U0J3PT0K",
-                                             "url":  "https://cai.rayzo.cn/updates/yanchaishi_0.1.56_x64-setup.exe"
+                                             "signature":  "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVURjVRK0lCRk9IYVN5ZjNQek9qWXRZZEZEbmEzK0ZNWis5aXAyTjVVTlR2N003RHRjcWttenV1NDlqNG92S2U2aTZLclN0aCt6MENVeVlEU3RRZG9yaFd0M3pBbW9uYVFzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MjkwODEyCWZpbGU656CU5b2p5a6kXzAuMS41N194NjQtc2V0dXAuZXhlCXZlcnNpb246MC4xLjU3ClVkY1k3ejN0ekNNZTh1T0doNjNkd0NEcERUbG1mbUMwaEllcEZqeHF2S2s2VEFzQ1Y1NGV6NTZzNE4wUDJlUjdhRnFoL2c5R0NhWUZNM09tYUpPSkN3PT0K",
+                                             "url":  "https://cai.rayzo.cn/updates/yanchaishi_0.1.57_x64-setup.exe"
                                          }
                   }
 }

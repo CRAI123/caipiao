@@ -61,7 +61,6 @@ import { SSQ_DRAWS } from './data/ssq.js'
 import { fetchPl3Draws } from './lib/pl3.js'
 import { fetchQxcDraws } from './lib/qxc.js'
 import { fetchFc3dDraws } from './lib/fc3d.js'
-import { fetchKl8Draws } from './lib/kl8.js'
 import { fetchDltDraws } from './lib/dlt.js'
 import { fetchSsqDraws } from './lib/ssq.js'
 import * as pl3Engine from './lib/pl3Predict.js'
@@ -73,6 +72,8 @@ import { getSql } from './lib/neon.js'
 import { ensureAccessTables, fetchMyRequest, listAdmins } from './lib/access.js'
 import { getDeviceId } from './lib/device.js'
 import { checkAppUpdate } from './lib/update.js'
+import { loadStoredHistory, runOnlineUpdate } from './lib/kl8Store.js'
+import KL8Metrics from './components/KL8Metrics.jsx'
 
 // 排列三专用推算引擎的算法说明（v1 与福彩3D共用，v2/v3 为排列三模式，pro 为增强档）
 const PL3_ALGO_INFO = {
@@ -148,6 +149,7 @@ const TABS = [
   { id: 'repeats', label: '重号斜连', en: 'REPEATS' },
   { id: 'dantuo', label: '复式胆拖', en: 'BETS' },
   { id: 'prize', label: '概率奖金', en: 'ODDS' },
+  { id: 'metrics', label: '统计对照', en: 'METRICS' },
   { id: 'predict', label: '下期推荐', en: 'PREDICT' },
   { id: 'audit', label: '方法体检', en: 'AUDIT' },
   { id: 'learning', label: '学习中心', en: 'LEARNING' },
@@ -219,7 +221,12 @@ const QXC_TABS = [  { id: 'overview', label: '总览', en: 'OVERVIEW' },
 ]
 
 export default function App() {
-  const [draws, setDraws] = useState(HISTORY_DRAWS.length ? HISTORY_DRAWS : SAMPLE_DRAWS)
+  const [draws, setDraws] = useState(() => {
+    // 优先使用本机保存的全量历史（抓取/导入后累积），其次内置快照
+    const stored = loadStoredHistory()
+    if (stored && stored.length) return stored
+    return HISTORY_DRAWS.length ? HISTORY_DRAWS : SAMPLE_DRAWS
+  })
   const [tab, setTab] = useState('overview')
   const [lottery, setLottery] = useState('kl8') // 'kl8' | 'fc3d' | 'pl3'
   const [fc3dDraws, setFc3dDraws] = useState(FC3D_DRAWS)
@@ -328,9 +335,14 @@ export default function App() {
   }, [lottery, qxcDraws, pl3Draws, fc3dDraws])
 
   const refreshKl8Draws = useCallback(async () => {
-    const list = await fetchKl8Draws(100)
-    if (list?.length) setDraws(list)
-    return list || draws
+    // 走统一的更新管线：分页补齐 → 校验 → 合并（保留全量历史）→ 原子提交
+    const res = await runOnlineUpdate(draws)
+    if (!res.ok) {
+      const first = [...res.report.errors, ...res.report.conflicts][0]
+      throw new Error(first || '开奖数据校验未通过，已保留上一份有效数据')
+    }
+    setDraws(res.draws)
+    return res.draws
   }, [draws])
 
   const refreshDltDraws = useCallback(async () => {
@@ -955,7 +967,7 @@ export default function App() {
             {tab === 'overview' && (
               <>
                 {pendingCheckin && <DailyCheckin draws={draws} onChanged={refresh} />}
-                <Overview draws={draws} />
+                <Overview draws={draws} onGoData={() => setTab('data')} />
               </>
             )}
             {tab === 'checkin' && <DailyCheckin draws={draws} onChanged={refresh} />}
@@ -964,6 +976,7 @@ export default function App() {
             {tab === 'kline' && <KlinePage lottery="kl8" draws={draws} />}
             {tab === 'repeats' && <Repeats draws={draws} />}
             {tab === 'dantuo' && <DanTuo draws={draws} />}
+            {tab === 'metrics' && <KL8Metrics draws={draws} onGoData={() => setTab('data')} />}
             {tab === 'predict' && <Predict draws={draws} onRefreshData={refreshKl8Draws} />}
             {tab === 'prize' && <KL8Prize draws={draws} />}
             {tab === 'audit' && <Audit draws={draws} />}

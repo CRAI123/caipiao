@@ -10,6 +10,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
+    "test:kl8": "node tests/kl8-acceptance.mjs",
     "android:sync": "npm run build && cap sync android"
   },
   "dependencies": {
