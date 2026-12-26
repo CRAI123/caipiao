@@ -17,10 +17,13 @@ export const envNeonUrl = ENV_NEON_URL
 const DEFAULTS = {
   // Neon 云 Postgres 连接串（形如 postgres://user:pass@ep-xxx.region.aws.neon.tech/kl8db?sslmode=require）
   neonUrl: ENV_NEON_URL,
-  // 大模型 API（OpenAI 兼容 /chat/completions，默认用 3hdmx 中转的 claude-sonnet-5）
+  // 大模型 API（OpenAI 兼容 /chat/completions）
+  // 主模型 gpt-6.1-terra 负责各彩种分析与终选；复核模型 gpt-6-sol 只做独立复核
+  // 快乐8 使用自己的三模型组合，不跟随这里的设置
   llmBaseUrl: 'https://3hdmx.com/v1',
   llmKey: 'sk-MJ2pd89yHDkjYUo6jtJ5cskUPlnbMwhbaBkX7Pgm6G7k74W1',
-  llmModel: 'claude-sonnet-5',
+  llmModel: 'gpt-6.1-terra',
+  llmReviewModel: 'gpt-6-sol',
   // 飞书多维表格（Base）
   feishuAppId: '',
   feishuAppSecret: '',

@@ -26,18 +26,33 @@ import { resolveLlmSettings, callAi } from './_lib/ai.js'
 import { applyCors } from './_lib/http.js'
 import { getSql, ensureTables } from './_lib/neon.js'
 import { loadLearning, persistPredictions } from './_lib/learning.js'
+import { GAME_PROMPTS, REVIEW_PROMPT, PROMPT_VERSION } from '../src/lib/aiReviewKit/prompts.js'
+import { verify, kl8Rates } from '../src/lib/aiReviewKit/audit.js'
+import { parseReview } from '../src/lib/aiReviewKit/index.js'
 
 export const config = { maxDuration: 60 }
 
+// 快乐8 专属模型组合：不跟随全局主模型（gpt-6.1-terra）与复核模型（gpt-6-sol），
+// 需要调整时只改这里的三行，不影响其它五个彩种。
 const MODELS = [
-  { id: 'claude-opus-5-5', label: 'Opus 5.5', weight: 1 },
-  { id: 'claude-opus-5', label: 'Opus 5', weight: 0.8 },
-  { id: 'claude-sonnet-5', label: 'Sonnet 5', weight: 0.6 },
+  { id: 'gpt-6.1-terra', label: 'GPT-6.1 Terra', weight: 1, role: '历史数据、冷热号、遗漏及趋势解读' },
+  { id: 'gpt-6-sol', label: 'GPT-6 Sol', weight: 0.9, role: '统计逻辑、组合结构与异常检查' },
+  { id: 'gpt-6.3-astra', label: 'GPT-6.3 Astra', weight: 1, role: '独立视角交叉对照，不跟随前两者的结论' },
 ]
+// 快乐8 的终审与第三阶段独立检查模型（与全局主/复核模型解耦）
+const KL8_JUDGE_MODEL = 'gpt-6.1-terra'
+const KL8_REVIEW_MODEL = 'gpt-6-sol'
+// 让每个模型只按本轮分工侧重分析，减少三份答案同质化
+const withRole = (messages, m) =>
+  (messages || []).map((msg, i) =>
+    i === 0 && msg.role === 'system' ? { ...msg, content: `${msg.content}
+
+【本轮分工】${m.role}` } : msg,
+  )
 const TEMPS = [0.65, 0.85, 1.0]
 const ROUND2_WEIGHT = 1.5
-// 结果结构版本：v5 起终审不足 10 个时按算法融合顺序补齐，不再整体回退
-const SCHEMA = 5
+// 结果结构版本：v6 起接入六彩种专属提示词、程序概率校验与独立复核
+const SCHEMA = 6
 
 const bandOf = (n) => Math.min(3, Math.floor((n - 1) / 20))
 const pad = (n) => String(n).padStart(2, '0')
@@ -150,14 +165,14 @@ function buildContext(draws, play, v7, calib, bt) {
 }
 
 function schemaPrompt(play) {
-  const bandLimit = Math.max(2, Math.ceil(play / 4) + 1)
-  return `硬性规则：
-1. 每个号码每期出现概率恒为 25%，开奖独立随机；不得声称发现规律、不得保证中奖。
-2. 候选只能来自「推荐池 30 码」，必须正好 ${play} 个且不重复。
-3. 四区间(1-20/21-40/41-60/61-80)每区至少 1 个，任一区间不超过 ${bandLimit} 个；奇偶数量差不超过 2。
-4. 若回测显示与随机无显著差异，你必须在 risks 与 review 中如实写明「统计上无预测优势」。
-5. 只输出一个 JSON 对象，不要代码块、不要解释文字：
-{"picks":[号码],"confidence":"低|中","key_points":["3-5 条，必须引用给出的具体数据"],"risks":["1-3 条"],"review":"不超过 60 字"}`
+  return `硬性规则（与旧指令冲突时以本段为准）：
+1. 只处理当前阶段的候选列表：picks 必须正好 ${play} 个、互不重复、升序，且全部来自推荐池 30 码。
+2. 选一、选二、选三不强制覆盖四个区间；任何玩法都不需要用「区间均衡」凑号。
+3. confidence 固定为「低」，它只是旧界面兼容字段，不能换算成中奖率或胜率。
+4. 热度、遗漏、模型票数、温度、图表形状只作结构描述，不得解释为下一期概率。
+5. 单注任意奖、头奖、整组至少一注中奖是三个不同事件；整组概率由程序核算，不要自己给百分比。
+6. 只输出一个 JSON 对象，不要代码块、不要解释文字：
+{"picks":[号码],"confidence":"低","key_points":["2-4 条可核实事实"],"risks":["1-3 条"],"review":"不超过 60 字"}`
 }
 
 function aggregate(pool, voteMap, play) {
@@ -280,8 +295,22 @@ export default async function handler(req, res) {
         WHERE play = ${k} AND status = 'done' AND result IS NOT NULL
         ORDER BY draw_id DESC
         LIMIT 30`
+      // 第五阶段：各模型自己号码的表现（开奖后按模型核对，用于事后复盘，不作事前成绩）
+      let modelRuns = []
+      try {
+        const mrows = await sql`
+          SELECT draw_id, source, picks
+          FROM learning_predictions
+          WHERE game = 'kl8' AND source LIKE 'ai:model:%'
+          ORDER BY draw_id DESC
+          LIMIT 120`
+        modelRuns = mrows.map((r) => ({ drawId: Number(r.draw_id), source: r.source, picks: r.picks }))
+      } catch {
+        /* 老库可能没有该表，忽略 */
+      }
       return res.status(200).json({
         ok: true,
+        modelRuns,
         runs: rows.map((r) => ({
           drawId: Number(r.draw_id),
           final: Array.isArray(r.result.final10) ? r.result.final10 : [],
@@ -433,7 +462,9 @@ export default async function handler(req, res) {
     const poolSet = new Set(v7.pool.map((x) => x.n))
 
     const llm = await resolveLlmSettings()
-    const system1 = `你是快乐8（80 选 20）数据分析助手，正在为第 ${nextId} 期做一次独立分析。
+    const system1 = `${GAME_PROMPTS.kl8}
+
+【本软件本轮任务】你是快乐8（80 选 20）数据分析助手，正在为第 ${nextId} 期做一次独立分析。
 ${schemaPrompt(k)}`
     const messages1 = [
       { role: 'system', content: system1 },
@@ -445,7 +476,7 @@ ${schemaPrompt(k)}`
     for (const m of MODELS) {
       for (const t of TEMPS) {
         round1Tasks.push(
-          askOnce(llm, m.id, messages1, t).then((obj) => (obj ? { model: m, obj, temp: t } : null)),
+          askOnce(llm, m.id, withRole(messages1, m), t).then((obj) => (obj ? { model: m, obj, temp: t } : null)),
         )
       }
     }
@@ -476,7 +507,9 @@ ${schemaPrompt(k)}`
       .join('\n')
 
     // 第二轮：每个模型复核第一轮共识 + 回测，重新给最终号码
-    const system2 = `你是快乐8研究助手，现在是第二轮复核。第一轮已有多模型独立给号（下方列出）。
+    const system2 = `${GAME_PROMPTS.kl8}
+
+【本软件第二轮任务】现在是第二轮复核。第一轮已有多模型独立给号（下方列出）。
 你的任务：对照第一轮共识与样本外回测结果，重新给出最终 ${k} 个号码；若认为共识票数虚高或结构失衡可以换号，但必须说明理由。
 ${schemaPrompt(k)}`
     const messages2 = [
@@ -495,7 +528,7 @@ ${schemaPrompt(k)}`
       },
     ]
     const round2Raw = await Promise.all(
-      MODELS.map((m) => askOnce(llm, m.id, messages2, 0.5).then((obj) => (obj ? { model: m, obj } : null))),
+      MODELS.map((m) => askOnce(llm, m.id, withRole(messages2, m), 0.5).then((obj) => (obj ? { model: m, obj } : null))),
     )
     const round2 = round2Raw
       .filter(Boolean)
@@ -562,7 +595,7 @@ ${schemaPrompt(k)}`
     const wideNums = wide.map((x) => x.n)
     try {
       // 终审用小模型即可（opus 在“只输出一行 JSON”上反而容易夹带解释，导致解析失败）
-      const judgeModel = llm.llmModel || MODELS[MODELS.length - 1].id
+      const judgeModel = KL8_JUDGE_MODEL
       let judge = null
       let judgeRaw = ''
       for (let attempt = 0; attempt < 2 && !judge; attempt++) {
@@ -597,9 +630,47 @@ ${schemaPrompt(k)}`
       finalTenNote = `终审调用失败（${e.message || e}），已回退到算法融合结果`
     }
 
+    // ---- 程序概率校验 + 独立复核（只核验与解释，不改动模型票面）----
+    const auditPool = [...poolSet].sort((a, b) => a - b)
+    const finalSummary = String(best?.obj?.review || '算法融合终选').slice(0, 60) || '算法融合终选'
+    const audit = verify(
+      { game: 'kl8', issue: String(nextId), play: k, pool: auditPool, stage: 'final' },
+      { picks: finalTen, summary: finalSummary },
+    )
+    const probabilities = kl8Rates(k)
+    let reviewAudit = null
+    try {
+      const reviewText = await callAi(
+        { ...llm, llmModel: KL8_REVIEW_MODEL },
+        [
+          { role: 'system', content: REVIEW_PROMPT },
+          {
+            role: 'user',
+            content: JSON.stringify({
+              game: 'kl8',
+              issue: String(nextId),
+              play: k,
+              pool: auditPool,
+              previous: { picks: finalTen, summary: finalSummary },
+              audit,
+            }),
+          },
+        ],
+        { maxTokens: 700, temperature: 0 },
+      )
+      reviewAudit = parseReview(reviewText)
+    } catch (e) {
+      reviewAudit = { verdict: 'NEED_DATA', errors: [], note: `复核调用失败：${String(e.message || e).slice(0, 40)}` }
+    }
+
     const payload = {
       mode: 'deep',
       schema: SCHEMA,
+      promptVersion: PROMPT_VERSION,
+      audit,
+      reviewAudit,
+      probabilities,
+      confidenceLabel: '未验证预测优势',
       nextId,
       play: k,
       models: MODELS.map((m) => m.id),
@@ -668,7 +739,19 @@ ${schemaPrompt(k)}`
 
     // 本期站内 AI 终选 10 码写入学习预测表（draw_id=目标期号，次日由 daily-push 打分）
     try {
-      if (sqlRef) await persistPredictions(sqlRef, 'kl8', nextId, [{ source: 'ai:site', picks: finalTen }])
+      if (sqlRef) {
+        // 第五阶段：终选之外，把每个模型自己的号码也记录下来，开奖后按模型核对真实表现
+        const byModel = new Map()
+        for (const r of round1) {
+          const id = r.model.id
+          if (!byModel.has(id)) byModel.set(id, r.picks)
+        }
+        const rowsToStore = [{ source: 'ai:site', picks: finalTen }]
+        for (const [id, picks] of byModel) {
+          if (Array.isArray(picks) && picks.length) rowsToStore.push({ source: `ai:model:${id}`, picks })
+        }
+        await persistPredictions(sqlRef, 'kl8', nextId, rowsToStore)
+      }
     } catch (e) {
       console.warn('ai-deep: 写入学习预测失败：', e.message)
     }

@@ -5,8 +5,15 @@ import { getSql, readConfig } from './neon.js'
 const DEFAULT_LLM = {
   llmBaseUrl: 'https://3hdmx.com/v1',
   llmKey: 'sk-MJ2pd89yHDkjYUo6jtJ5cskUPlnbMwhbaBkX7Pgm6G7k74W1',
-  llmModel: 'claude-sonnet-5',
+  // 主模型：各彩种分析与终选
+  llmModel: 'gpt-6.1-terra',
+  // 复核模型：只跑独立复核，不参与出号
+  llmReviewModel: 'gpt-6-sol',
 }
+
+// 旧默认模型 → 新默认模型的一次性映射：库里还存着旧默认值时按新默认执行，
+// 管理员在后台显式改成其它模型则保持不动。
+const LEGACY_MODEL_MAP = { 'claude-sonnet-5': 'gpt-6.1-terra' }
 
 /** 解析大模型配置：共享配置 → 默认 */
 export async function resolveLlmSettings() {
@@ -16,10 +23,12 @@ export async function resolveLlmSettings() {
     if (raw) {
       const obj = typeof raw === 'string' ? JSON.parse(raw) : raw
       if (obj && obj.llmKey) {
+        const stored = obj.llmModel || DEFAULT_LLM.llmModel
         return {
           llmBaseUrl: obj.llmBaseUrl || DEFAULT_LLM.llmBaseUrl,
           llmKey: obj.llmKey,
-          llmModel: obj.llmModel || DEFAULT_LLM.llmModel,
+          llmModel: LEGACY_MODEL_MAP[stored] || stored,
+          llmReviewModel: obj.llmReviewModel || DEFAULT_LLM.llmReviewModel,
         }
       }
     }

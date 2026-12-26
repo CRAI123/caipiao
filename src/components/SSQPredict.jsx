@@ -1,5 +1,6 @@
 // 双色球 下期推荐 —— 按《吴明揭秘双色球》十步研判流程输出 6 红 + 1 蓝
 import React, { useEffect, useMemo, useRef, useState } from 'react'
+import AIAuditPanel from './AIAuditPanel.jsx'
 import { Card, StatCard, Note, Ball, SsqDraw } from './common.jsx'
 import {
   predictSSQ,
@@ -105,6 +106,8 @@ function SsqAiCard({ draws, pred }) {
       cached: true,
       owner,
       picks: r.picks,
+      audit: r.audit || null,
+      reviewAudit: r.reviewAudit || null,
       finalSource: r.finalSource,
       finalNote: r.finalNote,
     })
@@ -162,6 +165,8 @@ function SsqAiCard({ draws, pred }) {
         cached: Boolean(r.cached),
         owner: r.owner,
         picks: r.picks,
+        audit: r.audit || null,
+        reviewAudit: r.reviewAudit || null,
         finalSource: r.finalSource,
         finalNote: r.finalNote,
       })
@@ -200,6 +205,9 @@ function SsqAiCard({ draws, pred }) {
 
   return (
     <Card title="AI 终选 · 双色球" tag={meta?.cached ? '全站共享' : 'AI'}>
+      {(meta?.audit || meta?.reviewAudit) && (
+        <AIAuditPanel game="ssq" audit={meta.audit} reviewAudit={meta.reviewAudit} />
+      )}
       <div className="predict-sub" style={{ marginTop: 2, marginBottom: 4 }}>
         流程与 3D / 排列三 / 快乐8 一致：<b>算法先选 → AI 终选</b>。底层算法对 33 个红球、16 个蓝球打分，
         给出红球 12 个 + 蓝球 4 个候选池，AI 只在池内终选 6 红 + 1 蓝。

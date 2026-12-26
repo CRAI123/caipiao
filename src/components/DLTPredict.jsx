@@ -1,5 +1,6 @@
 // 大乐透 下期推荐 —— 按十步研判流程输出 5 前区 + 2 后区
 import React, { useEffect, useMemo, useRef, useState } from 'react'
+import AIAuditPanel from './AIAuditPanel.jsx'
 import { Card, StatCard, Note, Ball, DltDraw } from './common.jsx'
 import {
   predictDLT,
@@ -102,6 +103,8 @@ function DltAiCard({ draws, pred }) {
       cached: true,
       owner,
       picks: r.picks,
+      audit: r.audit || null,
+      reviewAudit: r.reviewAudit || null,
       finalSource: r.finalSource,
       finalNote: r.finalNote,
     })
@@ -156,6 +159,8 @@ function DltAiCard({ draws, pred }) {
         cached: Boolean(r.cached),
         owner: r.owner,
         picks: r.picks,
+        audit: r.audit || null,
+        reviewAudit: r.reviewAudit || null,
         finalSource: r.finalSource,
         finalNote: r.finalNote,
       })
@@ -193,6 +198,9 @@ function DltAiCard({ draws, pred }) {
 
   return (
     <Card title="AI 终选 · 大乐透" tag={meta?.cached ? '全站共享' : 'AI'}>
+      {(meta?.audit || meta?.reviewAudit) && (
+        <AIAuditPanel game="dlt" audit={meta.audit} reviewAudit={meta.reviewAudit} />
+      )}
       <div className="predict-sub" style={{ marginTop: 2, marginBottom: 4 }}>
         流程与数字彩一致：<b>算法先选 → AI 终选</b>。底层算法对 35 个前区号、12 个后区号打分，
         给出前区 12 个 + 后区 4 个候选池，AI 只在池内终选 5 前区 + 2 后区。

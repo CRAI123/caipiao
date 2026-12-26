@@ -11,6 +11,8 @@
  * 终选目标是 3 注直选 + 2 注组六 + 1 注组三，池子必须留足否决空间，
  * 否则「AI 终选」只是从两三个选项里挑，起不到复核作用。
  */
+import { GAME_PROMPTS } from './aiReviewKit/prompts.js'
+
 export const DIGIT_POOL_LIMITS = { straight: 24, group: 12, group3: 8 }
 
 /** 取数组里评分最高的 k 个下标 */
@@ -324,7 +326,10 @@ export function buildDigitMessages(summary, label = '排列三') {
     '请按系统提示词的结构输出：从上面的候选池里终选 3 注直选 + 2 注组六 + 1 注组三，不得自创池外号码。',
   ]
   return [
-    { role: 'system', content: SYSTEM_PROMPT },
+    { role: 'system', content: `${label.includes('3D') ? GAME_PROMPTS.fc3d : GAME_PROMPTS.pl3}
+
+【本软件任务与输出格式（仅补充格式，不覆盖上面各条硬性规则）】
+${SYSTEM_PROMPT}` },
     { role: 'user', content: lines.join('\n') },
   ]
 }
@@ -541,7 +546,10 @@ export function buildQXCMessages(summary, label = '七星彩') {
     '请按系统提示词的结构输出：从上面的候选池里终选 5 注直选，不得自创池外号码。',
   ]
   return [
-    { role: 'system', content: QXC_SYSTEM_PROMPT },
+    { role: 'system', content: `${GAME_PROMPTS.qxc}
+
+【本软件任务与输出格式（仅补充格式，不覆盖上面各条硬性规则）】
+${QXC_SYSTEM_PROMPT}` },
     { role: 'user', content: lines.join('\n') },
   ]
 }

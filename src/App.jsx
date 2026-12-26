@@ -775,7 +775,7 @@ export default function App() {
             {ssqTab === 'prize' && <SSQPrize />}
             {ssqTab === 'predict' && <SSQPredict draws={ssqDraws} />}
             {ssqTab === 'audit' && <SSQAudit draws={ssqDraws} />}
-            {ssqTab === 'learning' && <LearningCenter game="ssq" />}
+            {ssqTab === 'learning' && <LearningCenter game="ssq" draws={ssqDraws} />}
             {ssqTab === 'terms' && <SSQTerms />}
             {ssqTab === 'data' && <SSQDataManager draws={ssqDraws} setDraws={setSsqDraws} />}
           </>
@@ -791,7 +791,7 @@ export default function App() {
             {dltTab === 'prize' && <DLTPrize />}
             {dltTab === 'predict' && <DLTPredict draws={dltDraws} />}
             {dltTab === 'audit' && <DLTAudit draws={dltDraws} />}
-            {dltTab === 'learning' && <LearningCenter game="dlt" />}
+            {dltTab === 'learning' && <LearningCenter game="dlt" draws={dltDraws} />}
             {dltTab === 'terms' && <DLTTerms />}
             {dltTab === 'data' && <DLTDataManager draws={dltDraws} setDraws={setDltDraws} />}
           </>
@@ -917,7 +917,7 @@ export default function App() {
               ) : (
                 <FC3DAudit key={lottery} game="fc3d" draws={digitDraws} />
               ))}
-            {digitTab === 'learning' && <LearningCenter key={lottery} game={lottery} />}
+            {digitTab === 'learning' && <LearningCenter key={lottery} game={lottery} draws={digitDraws} />}
             {digitTab === 'terms' && (
               <FC3DTerms label={digitLabel} digitCount={digitCount} game={lottery} />
             )}
@@ -980,7 +980,7 @@ export default function App() {
             {tab === 'predict' && <Predict draws={draws} onRefreshData={refreshKl8Draws} />}
             {tab === 'prize' && <KL8Prize draws={draws} />}
             {tab === 'audit' && <Audit draws={draws} />}
-            {tab === 'learning' && <LearningCenter game="kl8" />}
+            {tab === 'learning' && <LearningCenter game="kl8" draws={draws} />}
             {tab === 'journal' && <Journal draws={draws} />}
             {tab === 'data' && <DataManager draws={draws} setDraws={setDraws} />}
             {tab === 'settings' && <Settings />}

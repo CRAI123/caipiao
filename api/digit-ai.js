@@ -8,6 +8,9 @@
 // body  run : { action: 'run', game, drawId, label, messages, deviceId }
 // ============================================================
 import { resolveLlmSettings, callAi } from './_lib/ai.js'
+import { REVIEW_PROMPT } from '../src/lib/aiReviewKit/prompts.js'
+import { verify } from '../src/lib/aiReviewKit/audit.js'
+import { parseReview } from '../src/lib/aiReviewKit/index.js'
 import { applyCors } from './_lib/http.js'
 import { getSql, ensureTables } from './_lib/neon.js'
 import { notesForPrompt, persistPredictions } from './_lib/learning.js'
@@ -713,6 +716,51 @@ export default async function handler(req, res) {
       finalNote = '客户端未提供算法候选池，按 AI 原始结果展示'
     }
 
+    // ---- 独立复核（复核模型 gpt-6-sol）：只核验结构与池内约束，不改动票面 ----
+    let audit = null
+    let reviewAudit = null
+    if (picks) {
+      const poolForAudit =
+        algoPool && algoPool.kind === 'ssq'
+          ? { red: algoPool.red, blue: algoPool.blue }
+          : algoPool && algoPool.kind === 'dlt'
+            ? { front: algoPool.front, back: algoPool.back }
+            : algoPool
+              ? { straight: algoPool.straight, group: algoPool.group, group3: algoPool.group3 }
+              : undefined
+      if (poolForAudit) {
+        const body =
+          game === 'ssq'
+            ? { red: picks.red, blue: picks.blue, reasons: picks.reasons || {}, analysis: picks.analysis || '', summary: picks.summary || '', risk: picks.risk || '' }
+            : game === 'dlt'
+              ? { front: picks.front, back: picks.back, reasons: picks.reasons || {}, analysis: picks.analysis || '', summary: picks.summary || '', risk: picks.risk || '' }
+              : { straight: picks.straight, group: picks.group, group3: picks.group3, reasons: picks.reasons || {}, analysis: picks.analysis || '', summary: picks.summary || '', risk: picks.risk || '' }
+        audit = verify({ game, issue: String(id), pool: poolForAudit, stage: 'final' }, body)
+      }
+      try {
+        const reviewText = await callAi(
+          { ...llm, llmModel: llm.llmReviewModel || 'gpt-6-sol' },
+          [
+            { role: 'system', content: REVIEW_PROMPT },
+            {
+              role: 'user',
+              content: JSON.stringify({
+                game,
+                issue: String(id),
+                pool: poolForAudit || null,
+                previous: picks,
+                audit,
+              }),
+            },
+          ],
+          { maxTokens: 700, temperature: 0 },
+        )
+        reviewAudit = parseReview(reviewText)
+      } catch (e) {
+        reviewAudit = { verdict: 'NEED_DATA', errors: [], note: `复核调用失败：${String(e.message || e).slice(0, 40)}` }
+      }
+    }
+
     const payload = {
       game,
       drawId: id,
@@ -737,6 +785,9 @@ export default async function handler(req, res) {
               }
         : null,
       schema: SCHEMA,
+      audit,
+      reviewAudit,
+      reviewModel: llm.llmReviewModel || 'gpt-6-sol',
       rounds,
       roundCount: ROUNDS.length,
       model: llm.llmModel,

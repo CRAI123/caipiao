@@ -22,6 +22,8 @@ import {
   BACKTEST_RULE_VERSION,
 } from '../lib/kl8Backtest.js'
 import { toAscending } from '../lib/kl8Store.js'
+import { settle } from '../lib/aiReviewKit/audit.js'
+import { auditKl8Ai } from '../lib/api.js'
 
 const pct = (v, d = 2) => (v === null || v === undefined ? '暂无数据' : `${(v * 100).toFixed(d)}%`)
 const num = (v, d = 2) => (v === null || v === undefined ? '暂无数据' : Number(v).toFixed(d))
@@ -122,6 +124,56 @@ export default function KL8Metrics({ draws, onGoData }) {
   }, [asc, activeYear])
 
   const frozen = useMemo(() => frozenTrack(asc), [asc])
+
+  // 开奖后复盘：拉取已存 AI 终选，用真实开奖逐期离线核对（全部由程序算）
+  const [postDraw, setPostDraw] = useState(null)
+  const [postLoading, setPostLoading] = useState(false)
+  const [postErr, setPostErr] = useState(null)
+  async function runPostDrawReview() {
+    setPostLoading(true)
+    setPostErr(null)
+    try {
+      const res = await auditKl8Ai({ play: 6 })
+      const runs = res?.runs || []
+      if (!runs.length) {
+        setPostDraw({ rows: [], checked: 0, pending: 0, tickets: 0, wins: 0, top: 0 })
+        setPostErr('数据库里还没有该玩法的 AI 历史终选记录，暂无可核对的内容。')
+        return
+      }
+      const drawMap = new Map(asc.map((d) => [String(d.id), d]))
+      const rows = runs.map((r) => {
+        const issue = String(r.drawId)
+        const picks = (r.final || []).slice().sort((a, b) => a - b)
+        const draw = drawMap.get(issue)
+        const input = { game: 'kl8', issue, play: 6, pool: picks, stage: 'final' }
+        const output = { picks, summary: '历史 AI 终选' }
+        const s = settle(input, output, draw ? { game: 'kl8', issue, nums: draw.nums } : null)
+        const hit = draw ? picks.filter((n) => draw.nums.includes(n)) : []
+        return {
+          issue,
+          picks,
+          hits: hit,
+          hitCount: draw ? hit.length : null,
+          prize: s.status === 'ok' ? s.rows?.[0]?.prize ?? (s.rows?.[0]?.won ? '中奖' : '未中') : null,
+          status: s.status === 'pending' ? '待核（缺开奖）' : s.status === 'ok' ? '已核（历史补算）' : `无效：${s.error}`,
+          _s: s,
+        }
+      })
+      const okRows = rows.filter((r) => r._s.status === 'ok')
+      setPostDraw({
+        rows,
+        checked: okRows.length,
+        pending: rows.filter((r) => r._s.status === 'pending').length,
+        tickets: okRows.length,
+        wins: okRows.filter((r) => r._s.winningTickets > 0).length,
+        top: okRows.filter((r) => r._s.topTickets > 0).length,
+      })
+    } catch (e) {
+      setPostErr(`拉取或核算失败：${e.message}`)
+    } finally {
+      setPostLoading(false)
+    }
+  }
 
   function exportCsv() {
     const lines = []
@@ -447,6 +499,59 @@ export default function KL8Metrics({ draws, onGoData }) {
               升级时若已有后续开奖，这里属于历史补算，与真正事前锁定的验证不同，不能混为一谈。
             </p>
           </>
+        )}
+      </Card>
+
+      <Card title="开奖后复盘（AI 历史终选）" tag="程序核算命中与中奖注数">
+        <p className="muted small">
+          只读取已存的每期 AI 终选号码，用对应期真实开奖做离线核对：命中个数、是否达到该玩法奖级、待核条数
+          全部由程序算出。升级后才补做的核对标为「历史补算（replay）」，不计入事前成绩；没有开奖结果时保持待核，
+          不当成零命中。金额与盈亏需按官方奖额另算，这里不给收益率。
+        </p>
+        <div className="row-actions">
+          <button className="btn-primary" onClick={runPostDrawReview} disabled={postLoading}>
+            {postLoading ? '正在核算…' : '拉取 AI 历史并核算'}
+          </button>
+          {postDraw && (
+            <span className="muted small">
+              已核 {postDraw.checked} 期 / 待核 {postDraw.pending} 期 · 共 {postDraw.tickets} 注 · 中奖{' '}
+              {postDraw.wins} 注 · 头奖级 {postDraw.top} 注
+            </span>
+          )}
+        </div>
+        {postErr && <Note tone="warn">{postErr}</Note>}
+        {postDraw?.rows?.length > 0 && (
+          <div className="table-scroll" style={{ marginTop: 10 }}>
+            <table className="ledger-table">
+              <thead>
+                <tr>
+                  <th>目标期</th>
+                  <th>AI 终选</th>
+                  <th>实际开奖命中</th>
+                  <th>命中个数</th>
+                  <th>奖级</th>
+                  <th>状态</th>
+                </tr>
+              </thead>
+              <tbody>
+                {postDraw.rows.map((r) => (
+                  <tr key={r.issue}>
+                    <td className="mono">{r.issue}</td>
+                    <td className="mono small">{r.picks.map((n) => String(n).padStart(2, '0')).join(' ')}</td>
+                    <td className="mono small">{r.hits.join(' ') || '无'}</td>
+                    <td className="mono">{r.hitCount ?? '—'}</td>
+                    <td className="mono">{r.prize ?? '—'}</td>
+                    <td className="muted small">{r.status}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {postDraw?.rows?.length > 0 && (
+          <p className="muted small">
+            以上为历史补算（replay），与真正事前锁定的验证不同，不能当作事前命中率；同期多注也不按多个独立期计数。
+          </p>
         )}
       </Card>
 

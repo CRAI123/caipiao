@@ -303,7 +303,11 @@ export default function Settings() {
           </div>
           <div className="field">
             <label className="field-label">模型名</label>
-            <input className="text-input mono" value={form.llmModel} onChange={set('llmModel')} placeholder="deepseek-chat" />
+            <input className="text-input mono" value={form.llmModel} onChange={set('llmModel')} placeholder="gpt-6.1-terra" />
+            <p className="muted small">
+              主模型默认 gpt-6.1-terra，负责分析与终选；独立复核固定使用 gpt-6-sol。
+              快乐8 使用自己的三模型组合（Opus 5.5 / Opus 5 / Sonnet 5），不跟随这里的主模型。
+            </p>
           </div>
           <div className="field">
             <label className="field-label">API Key</label>

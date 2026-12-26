@@ -334,6 +334,9 @@ function DigitAIInner({ draws, label = '福彩3D', game = 'fc3d', onRefreshData,
           rounds: r.rounds,
           roundCount: r.roundCount || r.rounds?.length || 4,
           picks: r.picks,
+          audit: r.audit || null,
+          reviewAudit: r.reviewAudit || null,
+          reviewModel: r.reviewModel || '',
           finalSource: r.finalSource,
           finalNote: r.finalNote,
         })
@@ -357,6 +360,9 @@ function DigitAIInner({ draws, label = '福彩3D', game = 'fc3d', onRefreshData,
                 rounds: p.result.rounds,
                 roundCount: p.result.roundCount || p.result.rounds?.length || 4,
                 picks: p.result.picks,
+                audit: p.result.audit || null,
+                reviewAudit: p.result.reviewAudit || null,
+                reviewModel: p.result.reviewModel || '',
                 finalSource: p.result.finalSource,
                 finalNote: p.result.finalNote,
               })
@@ -386,6 +392,9 @@ function DigitAIInner({ draws, label = '福彩3D', game = 'fc3d', onRefreshData,
 
   return (
     <Card title={`AI 推算下期号码 · ${label}`} tag={meta?.cached ? '全站共享' : 'AI'}>
+      {(meta?.audit || meta?.reviewAudit) && (
+        <AIAuditPanel game={game} audit={meta.audit} reviewAudit={meta.reviewAudit} input={{ play: meta.picks?.straight?.length ? 3 : undefined }} />
+      )}
       <div className="predict-sub" style={{ marginTop: 2, marginBottom: 4 }}>
         流程和快乐8一致：<b>算法先选 → AI 终选</b>。底层算法按频率 / 遗漏 / 同位转移对全盘打分
         {is7

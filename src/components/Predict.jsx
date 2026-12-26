@@ -2,6 +2,7 @@
 // ⚠️ 仅为历史数据的加权统计结果，不改变任何号码 25% 的开出概率
 import React, { useEffect, useMemo, useState } from 'react'
 import { Card, Ball, Note, StatCard, pad2, yuan } from './common.jsx'
+import AIAuditPanel from './AIAuditPanel.jsx'
 import {
   scoreBalls,
   pickBalanced,
@@ -518,6 +519,15 @@ export default function Predict({ draws, onRefreshData }) {
               </span>
               {deep.final10Note && (
                 <div className="muted small" style={{ marginTop: 6 }}>{deep.final10Note}</div>
+              )}
+              {deep.audit && (
+                <AIAuditPanel
+                  game="kl8"
+                  audit={deep.audit}
+                  probabilities={deep.probabilities}
+                  reviewAudit={deep.reviewAudit}
+                  input={{ play: deep.play }}
+                />
               )}
               <div className="predict-sub" style={{ marginTop: 10 }}>融合明细（AI 票分 / 算法分 / 综合）</div>
               <div className="chip-row" style={{ marginTop: 6 }}>

@@ -435,7 +435,8 @@ export default function Admin({ deviceId, isAdmin, onExit, onAdminStatus }) {
               </div>
               <div className="field">
                 <label className="field-label">模型名</label>
-                <input className="text-input mono" value={llmForm.llmModel} onChange={setLlm('llmModel')} placeholder="deepseek-chat" />
+                <input className="text-input mono" value={llmForm.llmModel} onChange={setLlm('llmModel')} placeholder="gpt-6.1-terra" />
+                <p className="muted small">主模型默认 gpt-6.1-terra；独立复核固定 gpt-6-sol；快乐8 走自己的三模型组合。</p>
               </div>
               <div className="field">
                 <label className="field-label">API Key</label>

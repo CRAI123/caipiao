@@ -11,6 +11,8 @@
 // 本引擎的作用是把「结构合理、覆盖分布」的号码挑出来，而不是预测开奖。
 // ============================================================
 
+import { GAME_PROMPTS } from './aiReviewKit/prompts.js'
+
 export const RED_MAX = 33
 export const BLUE_MAX = 16
 export const RED_PICK = 6
@@ -1162,7 +1164,10 @@ export function buildSsqMessages(draws, pred, label = '双色球', review = '') 
     '请按系统提示词的结构输出：从上面的候选池里终选 6 个红球 + 1 个蓝球，不得自创池外号码。',
   ]
   return [
-    { role: 'system', content: SSQ_SYSTEM_PROMPT },
+    { role: 'system', content: `${GAME_PROMPTS.ssq}
+
+【本软件任务与输出格式（仅补充格式，不覆盖上面各条硬性规则）】
+${SSQ_SYSTEM_PROMPT}` },
     { role: 'user', content: lines.join('\n') },
   ]
 }

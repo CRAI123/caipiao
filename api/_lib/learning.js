@@ -40,7 +40,7 @@ import { readConfig, writeConfig } from './neon.js'
 export const MIN_SAMPLES = 8
 
 // kl8 三模型 id 与 api/ai-deep.js MODELS 保持一致（模型权重 1/0.8/0.6、温度三档）
-const KL8_MODEL_KEYS = ['claude-opus-5-5', 'claude-opus-5', 'claude-sonnet-5']
+const KL8_MODEL_KEYS = ['gpt-6.1-terra', 'gpt-6-sol', 'gpt-6.3-astra']
 const KL8_TEMP_KEYS = ['0.65', '0.85', '1.0']
 
 const norm = (arr) => {
@@ -52,7 +52,7 @@ const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v))
 /** 各彩种参数族默认值（冷启动回退基准，同时存进 learning_state.defaults） */
 export const LEARN_DEFAULTS = {
   kl8: {
-    model: { keys: KL8_MODEL_KEYS, weights: [1, 0.8, 0.6] },
+    model: { keys: KL8_MODEL_KEYS, weights: [1, 0.9, 1] },
     temp: { keys: KL8_TEMP_KEYS, weights: [1, 1, 1] },
     mix: { keys: ['ai', 'algo'], weights: [0.55, 0.45] },
     windows: { keys: KL8_WINDOWS.map(String), weights: [0.15, 0.15, 0.15, 0.55] },

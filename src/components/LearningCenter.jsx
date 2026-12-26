@@ -4,6 +4,7 @@
 // 图表为自绘 SVG（viewBox 自适应宽度），风格同 OmissionChart，不引图表库。
 // ============================================================
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import AIPostDrawReview from './AIPostDrawReview.jsx'
 import { Card, Note } from './common.jsx'
 import { readLearning, normEntropy } from '../lib/learning.js'
 import { KL8_PLAY } from '../lib/kl8Math.js'
@@ -744,10 +745,11 @@ class LearningBoundary extends React.Component {
   }
 }
 
-export default function LearningCenter({ game }) {
+export default function LearningCenter({ game, draws }) {
   return (
     <LearningBoundary>
       <LearningCenterInner game={game} />
+      <AIPostDrawReview game={game} draws={draws} />
     </LearningBoundary>
   )
 }

@@ -10,6 +10,8 @@
 // 本引擎挑选的是「结构合理、覆盖分布」的号码，不是预测开奖。
 // ============================================================
 
+import { GAME_PROMPTS } from './aiReviewKit/prompts.js'
+
 export const FRONT_MAX = 35
 export const BACK_MAX = 12
 export const FRONT_PICK = 5
@@ -1119,7 +1121,10 @@ export function buildDltMessages(draws, pred, label = '大乐透') {
     '请按系统提示词的结构输出：从上面的候选池里终选 5 个前区 + 2 个后区，不得自创池外号码。',
   ]
   return [
-    { role: 'system', content: DLT_SYSTEM_PROMPT },
+    { role: 'system', content: `${GAME_PROMPTS.dlt}
+
+【本软件任务与输出格式（仅补充格式，不覆盖上面各条硬性规则）】
+${DLT_SYSTEM_PROMPT}` },
     { role: 'user', content: lines.join('\n') },
   ]
 }
