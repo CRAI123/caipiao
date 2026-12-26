@@ -329,15 +329,7 @@ export function buildDigitMessages(summary, label = '排列三') {
     { role: 'system', content: `${label.includes('3D') ? GAME_PROMPTS.fc3d : GAME_PROMPTS.pl3}
 
 【本软件任务与输出格式（仅补充格式，不覆盖上面各条硬性规则）】
-${SYSTEM_PROMPT}
-
-【必须遵守的输出契约（不满足则整份结果作废，不要输出任何解释文字）】
-只输出一个 JSON 对象：
-{"straight":["3位直选1","3位直选2","3位直选3"],"group":["组选1","组选2"],"group3":["组三1"],"reasons":{"每一个号码":"不超过40字的理由"},"analysis":"不少于20字的结构分析","summary":"不超过60字的结论","risk":"不少于10字的风险提示"}
-- straight 必须正好 3 注、group 正好 2 注、group3 正好 1 注，全部来自候选池
-- 号码写成 3 位数字字符串，保留前导零（例："013"），不要加空格或符号
-- reasons 的键必须与上面 6 注号码逐字一致，不得多、不得少、不得出现池外号码
-- analysis / summary / risk 三个字段都必须非空，summary 不超过 60 字` },
+${SYSTEM_PROMPT}` },
     { role: 'user', content: lines.join('\n') },
   ]
 }
@@ -557,14 +549,7 @@ export function buildQXCMessages(summary, label = '七星彩') {
     { role: 'system', content: `${GAME_PROMPTS.qxc}
 
 【本软件任务与输出格式（仅补充格式，不覆盖上面各条硬性规则）】
-${QXC_SYSTEM_PROMPT}
-
-【必须遵守的输出契约（不满足则整份结果作废，不要输出任何解释文字）】
-只输出一个 JSON 对象：
-{"straight":["7位号码1",...共5注],"reasons":{"每一个号码":"不超过40字的理由"},"analysis":"不少于20字的结构分析","summary":"不超过60字的结论","risk":"不少于10字的风险提示"}
-- straight 必须正好 5 注，全部来自候选池，写法与候选池给出的完全一致
-- reasons 的键必须与这 5 注号码逐字一致，不得多、不得少
-- analysis / summary / risk 三个字段都必须非空，summary 不超过 60 字` },
+${QXC_SYSTEM_PROMPT}` },
     { role: 'user', content: lines.join('\n') },
   ]
 }

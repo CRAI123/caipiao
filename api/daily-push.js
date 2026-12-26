@@ -403,7 +403,7 @@ export async function buildDigitAi({ game, label, draws, sql, llm }) {
       AI_TIMEOUT_MS,
     )
     let obj = extractJson(raw)
-    if (obj && !is7 && !(Array.isArray(obj.straight) && Array.isArray(obj.group) && Array.isArray(obj.group3))) obj = null
+    if (obj && !is7 && !(Array.isArray(obj.straight) && obj.straight.length)) obj = null
     if (obj && is7 && !Array.isArray(obj.straight)) obj = null
     if (!obj) return { ...base, note: `AI 输出无法解析，已回退算法前${is7 ? '五' : '三'}` }
     const takeQxc = (arr, max) => {
@@ -457,41 +457,6 @@ export async function buildDigitAi({ game, label, draws, sql, llm }) {
       ? '每注直选 1/15000000 不变，一、二等奖为浮动奖金。'
       : '每注直选 1/1000、组六约 1/167、组三约 1/333 不变。'
     // 独立复核（复核模型，10 秒预算）：结论随结果一起入库，站内与飞书都以它为准
-    // 修补说明字段：模型常只给号码，缺 reasons/analysis/summary/risk 时补一次（号码不动）
-    const tickets = is7 ? straight : [...straight, ...group, ...group3]
-    const hasNote =
-      obj?.reasons &&
-      typeof obj.reasons === 'object' &&
-      tickets.every((t) => typeof obj.reasons[t] === 'string' && obj.reasons[t].trim()) &&
-      String(obj?.analysis || '').trim() &&
-      String(obj?.summary || '').trim() &&
-      String(obj?.risk || '').trim()
-    if (!hasNote) {
-      try {
-        const repairText = await callAi(
-          llm,
-          [
-            {
-              role: 'system',
-              content:
-                '你是数据核对助手。号码已经定好，不要修改、不要新增号码，只补说明字段。只输出一个 JSON 对象：{"reasons":{"<每个号码>":"不超过40字理由"},"analysis":"不少于20字","summary":"不超过60字","risk":"不少于10字"}',
-            },
-            {
-              role: 'user',
-              content: `彩种：${label}
-已定号码（reasons 的键必须逐字使用这些）：${tickets.join('、')}
-请补齐四个说明字段。`,
-            },
-          ],
-          { maxTokens: 900, temperature: 0 },
-        )
-        const patch = parseJsonLoose(repairText)
-        if (patch) obj = { ...(obj || {}), ...patch }
-      } catch {
-        /* 修补失败就按缺字段处理 */
-      }
-    }
-
     const auditOut =
       is7
         ? { straight }
