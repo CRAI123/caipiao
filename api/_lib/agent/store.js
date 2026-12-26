@@ -162,6 +162,11 @@ export async function reserveBudget(sql, { requests = 0, tokens = 0, limits = {}
   const maxReq = Number(limits.dailyRequests ?? DEFAULT_AGENT_CONFIG.dailyRequests)
   const maxTok = Number(limits.dailyTokens ?? DEFAULT_AGENT_CONFIG.dailyTokens)
   try {
+    // 先清理 10 分钟前遗留的预留：函数被平台强杀时预留会残留，不清会白白占掉当天额度
+    await sql`
+      UPDATE agent_budget
+      SET reserved_requests = 0, reserved_tokens = 0, updated_at = now()
+      WHERE day = CURRENT_DATE AND updated_at < now() - interval '10 minutes'`
     await sql`INSERT INTO agent_budget (day) VALUES (CURRENT_DATE) ON CONFLICT (day) DO NOTHING`
     const rows = await sql`
       UPDATE agent_budget

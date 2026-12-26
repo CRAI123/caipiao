@@ -148,6 +148,11 @@ function makeDb({ predictions = {}, snapshots = {}, runs = {}, adminTokenHash = 
       db.patrols.push({ day: v[0], status: v[1], brief: JSON.parse(v[2]), plan: JSON.parse(v[3]), modelCalls: v[5], stopReason: v[10] })
       return []
     }
+    if (/^UPDATE agent_budget SET reserved_requests = 0/.test(text)) {
+      db.budget.reserved_requests = 0
+      db.budget.reserved_tokens = 0
+      return []
+    }
     if (/^INSERT INTO agent_budget/.test(text)) return []
     if (/^UPDATE agent_budget SET reserved_requests/.test(text)) {
       const requests = v[0]
@@ -1137,12 +1142,30 @@ await it('巡检：模型编排合规则采纳；越界彩种/检查项被拒绝
   assert.equal(out2.modelCalls, 2, '最多 2 次请求后停止')
 })
 
-await it('巡检校验：多余字段 / 该彩种没有的检查项 / 字段超长一律拒绝', () => {
-  const brief = buildPatrolBrief(patrolReport)
+await it('巡检校验：多余字段 / 该彩种没有的检查项 / 字段超长一律拒绝', () => {  const brief = buildPatrolBrief(patrolReport)
   assert.equal(validatePatrolPlan({ summary: 'ok', priority: [], extra: 1 }, brief).ok, false)
   assert.equal(validatePatrolPlan({ summary: 'ok', priority: [{ game: 'pl3', issue: 'BACKFILL_MISSING', reason: 'r', action: 'a' }] }, brief).ok, false)
   assert.equal(validatePatrolPlan({ summary: 'ok', priority: [{ game: 'kl8', issue: 'CALL_COUNT_MISMATCH', reason: 'r'.repeat(200), action: 'a' }] }, brief).ok, false)
   assert.equal(validatePatrolPlan({ summary: 'ok', priority: [] }, brief).ok, true)
+})
+
+await it('合并进第二条 cron：无数据库时也不抛异常，绝不影响推送结果', async () => {
+  const { runMergedAgent } = await import('../api/daily-push.js')
+  const out = await runMergedAgent(2000)
+  assert.equal(out.enabled, false)
+  assert.ok(typeof out.note === 'string')
+  assert.deepEqual(out.results, [])
+  assert.ok(out.elapsedMs >= 0)
+})
+
+await it('额度预留在函数被强杀后不会永久占用（10 分钟自动清理）', async () => {
+  const { sql, db } = makeDb()
+  db.budget.reserved_requests = 3
+  db.budget.reserved_tokens = 9000
+  const ok = await reserveBudget(sql, { requests: 1, tokens: 1000, limits: { dailyRequests: 60, dailyTokens: 120000 } })
+  assert.equal(ok, true)
+  assert.equal(db.budget.reserved_requests, 1, '旧预留应已清零，只剩本次预留')
+  assert.equal(db.budget.reserved_tokens, 1000)
 })
 
 // ────────────────────────── 汇总 ──────────────────────────

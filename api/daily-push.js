@@ -14,6 +14,9 @@
 // ============================================================
 import crypto from 'node:crypto'
 import { getSql, readConfig, writeConfig, ensureTables } from './_lib/neon.js'
+import { loadAgentConfig } from './_lib/agent/store.js'
+import { runAgentEvents } from './_lib/agent/index.js'
+import { runPatrol, collectBriefFromDb } from './_lib/agent/patrol.js'
 import { fetchKl8Draws } from './_lib/kl8.js'
 import { fetchFc3dDraws } from './_lib/fc3d.js'
 import { fetchPl3Draws } from './_lib/pl3.js'
@@ -249,9 +252,45 @@ function extractJson(text) {
   }
 }
 
+/**
+ * 合并进「第二条 cron」（14:00 推送）的只读复盘 Agent。
+ * 原计划是第三条 cron，现在不新增定时任务，改在推送完成之后执行：
+ *   · 推送与状态日志先写完，这里失败/超时只影响 Agent 自己的进度，不影响推送结果；
+ *   · 整体有时间上限，单步再各自限时；事件带租约，被中断下次可重新认领。
+ */
+export async function runMergedAgent(maxMs = 15000) {
+  const started = Date.now()
+  const out = { enabled: false, results: [], patrol: null, note: '', elapsedMs: 0 }
+  try {
+    const sql = getSql()
+    await ensureTables(sql)
+    const config = await loadAgentConfig(sql)
+    out.enabled = Boolean(config.enabled)
+    if (!config.enabled) {
+      out.note = 'switch_off'
+      out.elapsedMs = Date.now() - started
+      return out
+    }
+    const left = () => maxMs - (Date.now() - started)
+    // 1) 先消费一条待处理事件（受每日额度、租约与重试上限约束）
+    if (left() > 4000) {
+      const events = await withTimeout(runAgentEvents({ sql, game: null, limit: 1, worker: 'cron' }), Math.min(9000, left()))
+      out.results = events?.results || []
+    }
+    // 2) 剩余时间做一次巡检编排（正常期 0 次模型调用）
+    if (left() > 3000) {
+      const report = await collectBriefFromDb(sql)
+      out.patrol = await withTimeout(runPatrol({ sql, report, allowModel: true }), Math.min(6000, left()))
+    }
+  } catch (e) {
+    out.note = String(e?.message || e).slice(0, 120)
+  }
+  out.elapsedMs = Date.now() - started
+  return out
+}
+
 /** 单次 AI 调用的兜底超时（超时按失败处理，发送算法结果） */
-function withTimeout(promise, ms) {
-  let timer
+function withTimeout(promise, ms) {  let timer
   return Promise.race([
     promise.finally(() => clearTimeout(timer)),
     new Promise((_, reject) => {
@@ -1140,8 +1179,7 @@ function feishuSign(secret, timestamp) {
   return { timestamp, sign }
 }
 
-export default async function handler(req, res) {
-  if (applyCors(req, res)) return
+export default async function handler(req, res) {  if (applyCors(req, res)) return
 
   // 设置页查看「最近一次推送」状态（只返回结果，不暴露 webhook，任何 GET 都能读）
   if (req.method === 'GET' && req.query?.status === '1') {
@@ -1615,6 +1653,17 @@ export default async function handler(req, res) {
       learning: learningSummary,
     })
 
+    // ── 第二条 cron 合并执行：只读复盘 Agent（原第三条 cron 的职责）──
+    // 推送与状态日志已写完，这里超时/报错都不影响本次推送；手动 test 不触发。
+    let agentRun = null
+    if (!isTest && !isDry && !only) {
+      agentRun = await runMergedAgent(15000)
+      console.log(
+        '[daily-push] 合并 Agent：',
+        JSON.stringify({ enabled: agentRun.enabled, note: agentRun.note, events: (agentRun.results || []).length, patrol: agentRun.patrol?.status || null }),
+      )
+    }
+
     return res.status(200).json({
       ok: true,
       test: isTest,
@@ -1629,6 +1678,7 @@ export default async function handler(req, res) {
       hits,
       fresh,
       skipped,
+      agent: agentRun,
     })
   } catch (e) {
     console.error('[daily-push]', e)
