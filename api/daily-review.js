@@ -456,7 +456,7 @@ async function prewarmNext(llm, sql, drawMap, afterOf) {
     const all = Promise.all(tasks.map(run))
     let timer = null
     const timeout = new Promise((resolve) => {
-      timer = setTimeout(() => resolve('timeout'), 20000)
+      timer = setTimeout(() => resolve("timeout"), 38000)
     })
     const result = await Promise.race([all, timeout])
     if (timer) clearTimeout(timer)

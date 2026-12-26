@@ -290,6 +290,34 @@ const SYSTEM_PROMPT = `你是「研彩室」专业福彩3D/排列三数据分析
 必须在每次完整分析中明确说明：以上仅为历史分布下的参考组合，不改变中奖概率；每期开奖相互独立，直选单注中奖概率恒为 1/1000，彩票期望回报为负。算法评分不代表中奖概率，任何组合均不保证中奖。`
 
 /** 组装 messages（纯函数，便于离线校验）；硬性规则：不含任何往期 AI 生成内容 */
+
+/** 把统计摘要整理成提示词要求的 JSON 输入（game/issue/history_end/stats/pool） */
+function auditInputOf(s, label) {
+  const fmt = (x) => (Array.isArray(x?.num) ? x.num.join('') : String(x?.num ?? x))
+  const uniq = (a) => [...new Set(a.filter((v) => /^\d{3}$/.test(v)))]
+  const rank = rankDigitCandidates(s) || {}
+  const keep = (arr, n) => uniq((arr || []).map(fmt)).slice(0, n)
+  return {
+    game: String(label).includes('3D') ? 'fc3d' : 'pl3',
+    issue: String(Number(s.latest.id) + 1),
+    history_end: String(s.latest.id),
+    stats: {
+      window: s.total,
+      sum: { avg: s.sum.avg, p30: s.sum.p30, p70: s.sum.p70, min: s.sum.min, max: s.sum.max },
+      span: { avg: s.span.avg, p30: s.span.p30, p70: s.span.p70 },
+      odd: s.oddDist,
+      big: s.bigDist,
+      form: s.formDist,
+      repeatRate: s.repeatRate,
+    },
+    pool: {
+      straight: keep(rank.straight, DIGIT_POOL_LIMITS.straight),
+      group: keep(rank.group, DIGIT_POOL_LIMITS.group),
+      group3: keep(rank.group3, DIGIT_POOL_LIMITS.group3),
+    },
+  }
+}
+
 export function buildDigitMessages(summary, label = '排列三') {
   if (!summary) return null
   const s = summary
@@ -330,7 +358,7 @@ export function buildDigitMessages(summary, label = '排列三') {
 
 【本软件任务与输出格式（仅补充格式，不覆盖上面各条硬性规则）】
 ${SYSTEM_PROMPT}` },
-    { role: 'user', content: lines.join('\n') },
+    { role: 'user', content: JSON.stringify(auditInputOf(s, label)) },
   ]
 }
 
