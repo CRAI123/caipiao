@@ -21,6 +21,9 @@ import { fetchQxcDraws } from './_lib/qxc.js'
 import { fetchDltDraws } from './_lib/dlt.js'
 import { fetchSsqDraws } from './_lib/ssq.js'
 import { resolveLlmSettings, callAi } from './_lib/ai.js'
+import { REVIEW_PROMPT } from '../src/lib/aiReviewKit/prompts.js'
+import { verify } from '../src/lib/aiReviewKit/audit.js'
+import { parseReview } from '../src/lib/aiReviewKit/index.js'
 import { scoreBalls, pickBalanced, BALL_MAX, comb } from '../src/lib/stats.js'
 import { v7Recommend } from '../src/lib/kl8V7.js'
 import { KL8_PLAY, KL8_PLAY_LABEL } from '../src/lib/kl8Math.js'
@@ -446,11 +449,37 @@ export async function buildDigitAi({ game, label, draws, sql, llm }) {
     const risk = is7
       ? '每注直选 1/15000000 不变，一、二等奖为浮动奖金。'
       : '每注直选 1/1000、组六约 1/167、组三约 1/333 不变。'
+    // 独立复核（复核模型，10 秒预算）：结论随结果一起入库，站内与飞书都以它为准
+    const auditOut =
+      is7
+        ? { straight }
+        : { straight, group, group3 }
+    const auditIn = is7
+      ? { game, issue: String(drawId), pool: { straight: pool.straight } }
+      : { game, issue: String(drawId), pool: { straight: pool.straight, group: pool.group, group3: pool.group3 } }
+    const audit = verify(auditIn, {
+      ...auditOut,
+      reasons: obj?.reasons && typeof obj.reasons === 'object' ? obj.reasons : {},
+      analysis: String(obj?.analysis || ''),
+      summary: summaryText,
+      risk,
+    })
+    const reviewAudit = await reviewOnce(llm, {
+      game,
+      issue: String(drawId),
+      pool: auditIn.pool,
+      previous: auditOut,
+      audit,
+    })
+
     // 写回共享表：14:00 推送算一次，站内用户当天直接复用
     await persistDigitRun(sql, {
       game,
       drawId,
       label,
+      audit,
+      reviewAudit,
+      reviewModel: reviewModelOf(llm),
       text: [summaryText, risk].filter(Boolean).join('\n\n'),
       picks: {
         straight,
@@ -481,6 +510,9 @@ export async function buildDigitAi({ game, label, draws, sql, llm }) {
       source: 'ai',
       note,
       summary: summaryText,
+      audit,
+      reviewAudit,
+      reviewModel: reviewModelOf(llm),
     }
   } catch (e) {
     return { ...base, note: `AI 终选失败（${e.message || e}），已回退算法前${is7 ? '五' : '三'}` }
@@ -611,10 +643,26 @@ export async function buildKl8Ai({ draws, built, sql, llm }) {
         if (ten.length >= KL8_PLAY) break
         if (!ten.includes(n)) ten.push(n)
       }
+      const finalTen = ten.slice(0, KL8_PLAY).sort((a, b) => a - b)
+      const kAudit = verify(
+        { game: 'kl8', issue: String(drawId), play: KL8_PLAY, pool: [...new Set(picked.concat(finalTen))].sort((a, b) => a - b), stage: 'final' },
+        { picks: finalTen, summary: String(obj?.summary || '').slice(0, 60) || '推送端终审' },
+      )
+      const kReview = await reviewOnce(llm, {
+        game: 'kl8',
+        issue: String(drawId),
+        play: KL8_PLAY,
+        pool: kAudit.pool || finalTen,
+        previous: { picks: finalTen },
+        audit: kAudit,
+      })
       return {
         ...base,
-        ten: ten.slice(0, KL8_PLAY).sort((a, b) => a - b),
+        ten: finalTen,
         source: 'ai',
+        audit: kAudit,
+        reviewAudit: kReview,
+        reviewModel: reviewModelOf(llm),
         note:
           picked.length === KL8_PLAY
             ? '算法 20 码 → AI 终审完成'
@@ -783,6 +831,35 @@ const DISCLAIMER = {
 
 const red = (s) => `<font color='red'>${s}</font>`
 const grey = (s) => `<font color='grey'>${s}</font>`
+
+/** 推送端独立复核：只核验结构与池内约束，超时 10 秒即降级为需补数据，不阻塞推送 */
+const reviewModelOf = (llm) => llm?.llmReviewModel || 'gpt-6-sol'
+async function reviewOnce(llm, payload, budgetMs = 10000) {
+  const started = Date.now()
+  try {
+    const call = callAi(
+      { ...llm, llmModel: reviewModelOf(llm) },
+      [
+        { role: 'system', content: REVIEW_PROMPT },
+        { role: 'user', content: JSON.stringify(payload) },
+      ],
+      { maxTokens: 700, temperature: 0 },
+    )
+    const text = await Promise.race([
+      call,
+      new Promise((_, rej) => setTimeout(() => rej(new Error('复核超时')), budgetMs)),
+    ])
+    return { ...parseReview(text), model: reviewModelOf(llm), elapsedMs: Date.now() - started }
+  } catch (e) {
+    return {
+      verdict: 'NEED_DATA',
+      errors: [],
+      note: `复核未完成：${String(e?.message || e).slice(0, 30)}`,
+      model: reviewModelOf(llm),
+      elapsedMs: Date.now() - started,
+    }
+  }
+}
 
 // 卡片署名的模型分工（由调用方按当前配置写入，快乐8 单独一行）
 let MODEL_LINE = ''
