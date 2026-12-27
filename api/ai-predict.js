@@ -24,7 +24,7 @@ export default async function handler(req, res) {
       .sort((a, b) => b.score - a.score)
     const basePicks = pickBalanced(ranked, play).map((x) => x.n).sort((a, b) => a - b)
 
-    // 2. 准备 流水线分析上下文（最近 20 期 + 评分前 20 名）
+    // 2. 准备 Agent 多轮分析上下文（最近 20 期 + 评分前 20 名）
     const recent20 = draws.slice(0, 20)
     const top20 = ranked.slice(0, 20).map((r) => `${String(r.n).padStart(2, '0')}(分${r.score},遗${r.miss})`).join('，')
 

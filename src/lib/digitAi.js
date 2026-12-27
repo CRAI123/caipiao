@@ -1,5 +1,5 @@
 // ============================================================
-// 近 100 期统计摘要 + 流水线分析（福彩3D / 排列三通用）
+// 近 100 期统计摘要 + Agent 多轮分析（福彩3D / 排列三通用）
 //
 // ⚠️ 开奖是独立随机事件，任何「规律」都只是对历史的描述。
 //    这里的候选组合按频率/遗漏/转移加权排序，覆盖的是历史分布，
@@ -9,7 +9,7 @@
 /**
  * 数字彩候选池宽度（3D / 排列三）。
  * 终选目标是 3 注直选 + 2 注组六 + 1 注组三，池子必须留足否决空间，
- * 否则「流水线终选」只是从两三个选项里挑，起不到复核作用。
+ * 否则「Agent 多轮终选」只是从两三个选项里挑，起不到复核作用。
  */
 import { GAME_PROMPTS } from './aiReviewKit/prompts.js'
 
@@ -112,7 +112,7 @@ export function summarizeDigit(draws, n = 100) {
     }),
   )
   // 池宽：每位取前 4 个数字交叉（4³ = 64 注），再按分数截取。
-  // 原先只取前 2（合计 8 注），流水线终选 3 注时几乎没有否决空间，等于替 AI 做了决定。
+  // 原先只取前 2（合计 8 注），Agent 多轮终选 3 注时几乎没有否决空间，等于替 AI 做了决定。
   const POS_TOP = 4
   const topDigits = score.map((arr) =>
     arr
@@ -239,7 +239,7 @@ export function rankDigitCandidates(summary) {
 }
 
 /**
- * 算法候选池：从全盘评分里取前列，交给 流水线终选
+ * 算法候选池：从全盘评分里取前列，交给 Agent 多轮终选
  * 默认取 DIGIT_POOL_LIMITS（直选 24 注、组六 12 组、组三 8 组），
  * 终选只需 3 / 2 / 1，留出约 6~8 倍的否决空间。
  */
@@ -506,7 +506,7 @@ export function rankQXCCandidates(summary) {
   return { straight }
 }
 
-/** 七星彩候选池：默认前 24 注，供 流水线终选 5 注 */
+/** 七星彩候选池：默认前 24 注，供 Agent 多轮终选 5 注 */
 export function qxcCandidatePool(summary, limits = { straight: 24 }) {
   const rank = rankQXCCandidates(summary)
   if (!rank) return { straight: [] }

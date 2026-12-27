@@ -1,7 +1,7 @@
 // ============================================================
-// POST /api/ai-deep —— 「多模型流水线分析」
+// POST /api/ai-deep —— 「Agent 多轮分析」
 //
-// 与单次 流水线选号的区别：
+// 与单次 Agent 多轮选号的区别：
 //   1. 样本外回测：对近 60 期做严格前推（只用当期之前的数据建池），
 //      量化推荐池 / 排除池 / 结构选号的实际命中与随机期望的差距（含 z 值）
 //   2. 第一轮 3 个模型 × 3 个温度 = 9 次独立分析，候选限定 v7 推荐池
@@ -305,7 +305,7 @@ export default async function handler(req, res) {
   try {
     const { draws = [], play = 10, action = 'run', deviceId = '', drawId } = req.body || {}
 
-    // ---- 只读：历史 流水线终选记录（用于方法体检的命中对照） ----
+    // ---- 只读：历史 Agent 多轮终选记录（用于方法体检的命中对照） ----
     if (action === 'audit') {
       const k = Math.min(10, Math.max(1, Number(play) || 10))
       let sql
@@ -800,7 +800,7 @@ ${schemaPrompt(k)}`
         WHERE draw_id = ${claimedKey.drawId} AND play = ${claimedKey.play}`
     }
 
-    // 本期站内 流水线终选 10 码写入学习预测表（draw_id=目标期号，次日由 daily-push 打分）
+    // 本期站内 Agent 多轮终选 10 码写入学习预测表（draw_id=目标期号，次日由 daily-push 打分）
     try {
       if (sqlRef) {
         // 第五阶段：终选之外，把每个模型自己的号码也记录下来，开奖后按模型核对真实表现
@@ -840,6 +840,6 @@ ${schemaPrompt(k)}`
         /* 清理失败不阻塞报错 */
       }
     }
-    return res.status(500).json({ error: e.message || '多模型流水线分析失败' })
+    return res.status(500).json({ error: e.message || 'Agent 多轮分析失败' })
   }
 }

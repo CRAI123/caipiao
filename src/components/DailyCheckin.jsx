@@ -1,5 +1,5 @@
 // 每日打卡 —— 开奖后询问：买了吗 / 选的号 / 花多少 / 中几个 / 中多少
-// 保存到浏览器 localStorage，并按设置同步到 Neon 云数据库；可一键 流水线分析。
+// 保存到浏览器 localStorage，并按设置同步到 Neon 云数据库；可一键 Agent 多轮分析。
 // ⚠️ 记录仅用于个人复盘，不改变任何一期的中奖概率。
 import React, { useMemo, useState } from 'react'
 import { Card, Note, Ball, DrawBalls, yuan } from './common.jsx'
@@ -109,10 +109,10 @@ export default function DailyCheckin({ draws, draw, onChanged }) {
       const next = upsertRecord(list, analyzed)
       setList(next)
       persistJournal(next)
-      setStatus('info', '流水线分析完成，已存档到本地' + (analyzed.synced?.neon ? '和 Neon' : ''))
+      setStatus('info', 'Agent 多轮分析完成，已存档到本地' + (analyzed.synced?.neon ? '和 Neon' : ''))
       onChanged?.()
     } catch (e) {
-      setStatus('warn', `流水线分析失败：${e.message}`)
+      setStatus('warn', `Agent 多轮分析失败：${e.message}`)
     } finally {
       setBusy(false)
     }
@@ -164,7 +164,7 @@ export default function DailyCheckin({ draws, draw, onChanged }) {
           <div className="row-actions">
             <button className="tab-btn" onClick={() => setEditing(true)}>修改记录</button>
             <button className="btn-primary" onClick={runAi} disabled={busy}>
-              {busy ? '分析中…' : existing.aiReport ? '重新 流水线分析' : '流水线分析本期'}
+              {busy ? '分析中…' : existing.aiReport ? '重新 Agent 多轮分析' : 'Agent 多轮分析本期'}
             </button>
             {existing.synced?.neon && <span className="sync-badge">Neon 已同步</span>}
           </div>
@@ -172,7 +172,7 @@ export default function DailyCheckin({ draws, draw, onChanged }) {
         {existing.aiReport && (
           <div className="ai-report">
             <div className="ai-report-head">
-              流水线分析 · {existing.aiReport.model} · {new Date(existing.aiReport.at).toLocaleString('zh-CN')}
+              Agent 多轮分析 · {existing.aiReport.model} · {new Date(existing.aiReport.at).toLocaleString('zh-CN')}
             </div>
             <div className="ai-report-body">{existing.aiReport.text}</div>
           </div>
@@ -302,7 +302,7 @@ export default function DailyCheckin({ draws, draw, onChanged }) {
       )}
 
       <div className="field" style={{ marginTop: 12 }}>
-        <label className="field-label">备注（可选，会进入 流水线分析与飞书表格）</label>
+        <label className="field-label">备注（可选，会进入 Agent 多轮分析与飞书表格）</label>
         <input
           className="text-input"
           value={note}
@@ -322,7 +322,7 @@ export default function DailyCheckin({ draws, draw, onChanged }) {
       {msg && <Note tone={msg.tone === 'warn' ? 'warn' : 'info'}>{msg.text}</Note>}
       <Note>
         记录保存在浏览器本地；若在「设置」页填了 Neon 连接串，保存时会自动上传。没买也要点一下「没买」——
-        不购买的日子同样是账本的一部分，流水线分析会参考。
+        不购买的日子同样是账本的一部分，Agent 多轮分析会参考。
       </Note>
     </Card>
   )

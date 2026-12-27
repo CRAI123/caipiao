@@ -1,4 +1,4 @@
-// 流水线终选命中对照 —— 每期 AI 号码与真实开奖逐期对比（方法体检用）
+// Agent 多轮终选命中对照 —— 每期 AI 号码与真实开奖逐期对比（方法体检用）
 // kind: 'digit'（3D/排三/排五）| 'kl8' | 'dlt'
 import React, { useEffect, useMemo, useState } from 'react'
 import { Card, Note } from './common.jsx'
@@ -148,7 +148,7 @@ export default function AiHitLog({ game, kind = 'digit', draws, digitCount = 3, 
     }
   }, [rows, kind])
 
-  const title = kind === 'kl8' ? '多模型流水线分析 · 历史命中对照' : `流水线终选 · 历史命中对照（最近 ${LIMIT} 期）`
+  const title = kind === 'kl8' ? 'Agent 多轮分析 · 历史命中对照' : `Agent 多轮终选 · 历史命中对照（最近 ${LIMIT} 期）`
 
   return (
     <Card title={title} tag="AI 记录">
@@ -156,7 +156,7 @@ export default function AiHitLog({ game, kind = 'digit', draws, digitCount = 3, 
       {!err && runs === null && <div className="muted">正在读取 AI 历史记录…</div>}
       {!err && runs !== null && !rows.length && (
         <Note>
-          还没有可对照的 AI 记录。在「下期推荐」里点一次 流水线分析后，这里会按开奖结果逐期对照 AI 是否命中。
+          还没有可对照的 AI 记录。在「下期推荐」里点一次 Agent 多轮分析后，这里会按开奖结果逐期对照 AI 是否命中。
         </Note>
       )}
       {stat && (

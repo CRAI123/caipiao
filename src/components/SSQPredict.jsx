@@ -56,7 +56,7 @@ const WAIT_STAGES = AI_ROUNDS.map((label, i) => ({
 }))
 const AI_SCHEMA = 9
 
-// 流水线终选：算法候选池 → AI 只在池内终选 6 红 + 1 蓝，结果全站共享、每期一条记录
+// Agent 多轮终选：算法候选池 → AI 只在池内终选 6 红 + 1 蓝，结果全站共享、每期一条记录
 function SsqAiCard({ draws, pred }) {
   const [busy, setBusy] = useState(false)
   const [meta, setMeta] = useState(null)
@@ -72,7 +72,7 @@ function SsqAiCard({ draws, pred }) {
   const waitFacts = useMemo(() => buildFunFacts('ssq', draws), [draws])
   const picks = meta?.picks || null
 
-  // 上期复盘：上期 流水线终选 vs 实际开奖，既用于本轮提示，也直接展示
+  // 上期复盘：上期 Agent 多轮终选 vs 实际开奖，既用于本轮提示，也直接展示
   useEffect(() => {
     let alive = true
     auditDigitAi({ game: 'ssq' })
@@ -86,7 +86,7 @@ function SsqAiCard({ draws, pred }) {
   }, [])
   const review = useMemo(() => buildSsqReview(audit, draws), [audit, draws])
 
-  // 挂载时不自动从共享缓存恢复解析：结果只在用户点击「流水线分析」后展示；来了新一期回到空态
+  // 挂载时不自动从共享缓存恢复解析：结果只在用户点击「Agent 多轮分析」后展示；来了新一期回到空态
   useEffect(() => {
     setMeta(null)
     setStale(false)
@@ -204,12 +204,12 @@ function SsqAiCard({ draws, pred }) {
   }
 
   return (
-    <Card title="流水线终选 · 双色球" tag={meta?.cached ? '全站共享' : 'AI'}>
+    <Card title="Agent 多轮终选 · 双色球" tag={meta?.cached ? '全站共享' : 'AI'}>
       {(meta?.audit || meta?.reviewAudit) && (
         <AIAuditPanel game="ssq" audit={meta.audit} reviewAudit={meta.reviewAudit} />
       )}
       <div className="predict-sub" style={{ marginTop: 2, marginBottom: 4 }}>
-        流程与 3D / 排列三 / 快乐8 一致：<b>算法先选 → 流水线终选</b>。底层算法对 33 个红球、16 个蓝球打分，
+        流程与 3D / 排列三 / 快乐8 一致：<b>算法先选 → Agent 多轮终选</b>。底层算法对 33 个红球、16 个蓝球打分，
         给出红球 12 个 + 蓝球 4 个候选池，AI 只在池内终选 6 红 + 1 蓝。
       </div>
       <div className="predict-row">
@@ -237,10 +237,10 @@ function SsqAiCard({ draws, pred }) {
 
       <div className="toolbar" style={{ marginTop: 8 }}>
         <button className={picks ? 'btn-ai-ghost' : 'btn-ai-hero'} onClick={run} disabled={busy}>
-          {busy ? '流水线分析中…' : picks ? '重新分析' : '✦ 流水线分析'}
+          {busy ? 'Agent 多轮分析中…' : picks ? '重新分析' : '✦ Agent 多轮分析'}
         </button>
         <span className="muted small">
-          6 轮 流水线分析（结构解读 → 反向质询 → 红球专项 → 蓝球专项 → 算法候选终选 → 终审校验），结果全站共享；每期保留最后一次，可在「方法体检」查看是否命中
+          6 轮 Agent 多轮分析（结构解读 → 反向质询 → 红球专项 → 蓝球专项 → 算法候选终选 → 终审校验），结果全站共享；每期保留最后一次，可在「方法体检」查看是否命中
         </span>
       </div>
 
@@ -262,7 +262,7 @@ function SsqAiCard({ draws, pred }) {
           <div className="ai-empty-mark">✦ ✦ ✦</div>
           <div className="ai-empty-title">AI 尚未分析本期</div>
           <div className="ai-empty-sub">
-            点击上方「✦ 流水线分析」，6 轮终选（结构解读 → 反向质询 → 红球专项 → 蓝球专项 → 算法候选终选 → 终审校验）完成后揭晓结果
+            点击上方「✦ Agent 多轮分析」，6 轮终选（结构解读 → 反向质询 → 红球专项 → 蓝球专项 → 算法候选终选 → 终审校验）完成后揭晓结果
           </div>
         </div>
       )}
@@ -270,7 +270,7 @@ function SsqAiCard({ draws, pred }) {
       {picks && (
         <div style={{ marginTop: 10 }}>
           <div className="predict-sub" style={{ marginTop: 0, marginBottom: 6 }}>
-            {meta?.finalSource === 'algo' ? '⚠️ 流水线终选未通过校验，已回退到算法候选' : '✅ 算法候选 → 流水线终选已完成'}
+            {meta?.finalSource === 'algo' ? '⚠️ Agent 多轮终选未通过校验，已回退到算法候选' : '✅ 算法候选 → Agent 多轮终选已完成'}
             {meta?.finalNote ? ` · ${meta.finalNote}` : ''}
             {meta?.model ? ` · ${meta.model}` : ''}
             {meta?.at ? ` · ${new Date(meta.at).toLocaleString('zh-CN')}` : ''}

@@ -436,7 +436,7 @@ export async function scoreAndLearn(sql, game, draws) {
     } else if (game === 'fc3d' || game === 'pl3' || game === 'qxc') {
       const npos = digitPositions(game)
       const experts = digitExperts(game)
-      // ── 算法池 / 流水线终选 / 站内 AI：按注回填命中 ──
+      // ── 算法池 / Agent 多轮终选 / 站内 AI：按注回填命中 ──
       // 兼容两种注结构：数组 [2,7,0] 或字符串 "270" / 七星彩 "7 2 4 7 6 3 14"
       const toDigits = (v) => {
         if (Array.isArray(v)) return v.map(Number)
@@ -497,7 +497,7 @@ export async function scoreAndLearn(sql, game, draws) {
         await markScored('hedge:experts', { actual: actual.num, perExpertLoss })
       }
     } else if (game === 'dlt') {
-      // ── 推荐行命中打分：算法 + 站内 流水线终选（前区命中 + 后区命中）──
+      // ── 推荐行命中打分：算法 + 站内 Agent 多轮终选（前区命中 + 后区命中）──
       for (const source of ['algo:dlt', 'ai:site', 'ai:final']) {
         const picks = bySource.get(source)
         if (!picks || !Array.isArray(picks.front) || !picks.front.length) continue
@@ -543,7 +543,7 @@ export async function scoreAndLearn(sql, game, draws) {
         })
       }
     } else if (game === 'ssq') {
-      // ── 推荐行命中打分：算法 + 站内 流水线终选（红球命中 + 蓝球对）──
+      // ── 推荐行命中打分：算法 + 站内 Agent 多轮终选（红球命中 + 蓝球对）──
       for (const source of ['algo:ssq', 'ai:site', 'ai:final']) {
         const picks = bySource.get(source)
         if (!picks || !Array.isArray(picks.red) || !picks.red.length) continue

@@ -1,4 +1,4 @@
-// 流水线结果程序核验面板
+// Agent 多轮结果程序核验面板
 // 显示：结构校验状态、单注任意奖/头奖/整组概率（全部由程序组合数学算出）、独立复核结论
 // ⚠️ confidence 只是旧界面兼容字段，这里统一标注为「未验证预测优势」
 import React from 'react'
@@ -110,7 +110,7 @@ export default function AIAuditPanel({ game, audit, probabilities, reviewAudit, 
       )}
       {reviewAudit?.note && <p className="muted small">复核说明：{reviewAudit.note}</p>}
       <p className="muted small" style={{ marginTop: 6 }}>
-        以上概率由程序按等概率独立开奖模型计算，属于理论中奖事件概率，不是收益率，也不会因为 流水线选号而提高。
+        以上概率由程序按等概率独立开奖模型计算，属于理论中奖事件概率，不是收益率，也不会因为 Agent 多轮选号而提高。
       </p>
     </div>
   )

@@ -125,7 +125,7 @@ export default function KL8Metrics({ draws, onGoData }) {
 
   const frozen = useMemo(() => frozenTrack(asc), [asc])
 
-  // 开奖后复盘：拉取已存 流水线终选，用真实开奖逐期离线核对（全部由程序算）
+  // 开奖后复盘：拉取已存 Agent 多轮终选，用真实开奖逐期离线核对（全部由程序算）
   const [postDraw, setPostDraw] = useState(null)
   const [postLoading, setPostLoading] = useState(false)
   const [postErr, setPostErr] = useState(null)
@@ -146,7 +146,7 @@ export default function KL8Metrics({ draws, onGoData }) {
         const picks = (r.final || []).slice().sort((a, b) => a - b)
         const draw = drawMap.get(issue)
         const input = { game: 'kl8', issue, play: 6, pool: picks, stage: 'final' }
-        const output = { picks, summary: '历史 流水线终选' }
+        const output = { picks, summary: '历史 Agent 多轮终选' }
         const s = settle(input, output, draw ? { game: 'kl8', issue, nums: draw.nums } : null)
         const hit = draw ? picks.filter((n) => draw.nums.includes(n)) : []
         return {
@@ -504,7 +504,7 @@ export default function KL8Metrics({ draws, onGoData }) {
 
       <Card title="开奖后复盘（AI 历史终选）" tag="程序核算命中与中奖注数">
         <p className="muted small">
-          只读取已存的每期 流水线终选号码，用对应期真实开奖做离线核对：命中个数、是否达到该玩法奖级、待核条数
+          只读取已存的每期 Agent 多轮终选号码，用对应期真实开奖做离线核对：命中个数、是否达到该玩法奖级、待核条数
           全部由程序算出。升级后才补做的核对标为「历史补算（replay）」，不计入事前成绩；没有开奖结果时保持待核，
           不当成零命中。金额与盈亏需按官方奖额另算，这里不给收益率。
         </p>
@@ -526,7 +526,7 @@ export default function KL8Metrics({ draws, onGoData }) {
               <thead>
                 <tr>
                   <th>目标期</th>
-                  <th>流水线终选</th>
+                  <th>Agent 多轮终选</th>
                   <th>实际开奖命中</th>
                   <th>命中个数</th>
                   <th>奖级</th>

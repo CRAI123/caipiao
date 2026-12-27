@@ -38,7 +38,7 @@ async function apiFetch(path, options = {}) {
   return data
 }
 
-/** 多模型流水线分析：3 模型 × 3 温度 + 复核轮 + 60 期样本外回测（每期每玩法仅首位用户可触发）；不传任何往期生成内容 */
+/** Agent 多轮分析：3 模型 × 3 温度 + 复核轮 + 60 期样本外回测（每期每玩法仅首位用户可触发）；不传任何往期生成内容 */
 export async function aiDeep({ draws, play = 10, deviceId = '' }) {
   return apiFetch('/api/ai-deep', {
     method: 'POST',
@@ -78,7 +78,7 @@ export async function auditDigitAi({ game }) {
   })
 }
 
-/** 快乐8 历史 流水线终选（用于方法体检命中对照） */
+/** 快乐8 历史 Agent 多轮终选（用于方法体检命中对照） */
 export async function auditKl8Ai({ play = 10 } = {}) {
   return apiFetch('/api/ai-deep', {
     method: 'POST',
