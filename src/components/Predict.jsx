@@ -485,7 +485,7 @@ export default function Predict({ draws, onRefreshData }) {
       </Card>
 
       {review && (
-        <Card title={`上期复盘 · 第 ${review.drawId} 期`} tag="AI 上期终选 vs 实际开奖">
+        <Card title={`上期复盘 · 第 ${review.drawId} 期`} tag="Agent 上期终选 vs 实际开奖">
           <div className="predict-sub" style={{ marginTop: 2 }}>{review.headline}</div>
           <div className="small" style={{ marginTop: 6, whiteSpace: 'pre-wrap', lineHeight: 1.8 }}>{review.text}</div>
           <Note>复盘只用于修正本期选号思路；开奖独立随机，每个号码 25% 的概率不会因此改变。</Note>

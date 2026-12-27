@@ -204,7 +204,7 @@ function SsqAiCard({ draws, pred }) {
   }
 
   return (
-    <Card title="Agent 多轮终选 · 双色球" tag={meta?.cached ? '全站共享' : 'AI'}>
+    <Card title="Agent 多轮终选 · 双色球" tag={meta?.cached ? '全站共享' : 'Agent'}>
       {(meta?.audit || meta?.reviewAudit) && (
         <AIAuditPanel game="ssq" audit={meta.audit} reviewAudit={meta.reviewAudit} />
       )}

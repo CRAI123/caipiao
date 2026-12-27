@@ -391,7 +391,7 @@ function DigitAIInner({ draws, label = '福彩3D', game = 'fc3d', onRefreshData,
   }
 
   return (
-    <Card title={`Agent 多轮推算下期号码 · ${label}`} tag={meta?.cached ? '全站共享' : 'AI'}>
+    <Card title={`Agent 多轮推算下期号码 · ${label}`} tag={meta?.cached ? '全站共享' : 'Agent'}>
       {(meta?.audit || meta?.reviewAudit) && (
         <AIAuditPanel game={game} audit={meta.audit} reviewAudit={meta.reviewAudit} input={{ play: meta.picks?.straight?.length ? 3 : undefined }} />
       )}

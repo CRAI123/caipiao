@@ -197,7 +197,7 @@ function DltAiCard({ draws, pred }) {
   }
 
   return (
-    <Card title="Agent 多轮终选 · 大乐透" tag={meta?.cached ? '全站共享' : 'AI'}>
+    <Card title="Agent 多轮终选 · 大乐透" tag={meta?.cached ? '全站共享' : 'Agent'}>
       {(meta?.audit || meta?.reviewAudit) && (
         <AIAuditPanel game="dlt" audit={meta.audit} reviewAudit={meta.reviewAudit} />
       )}
