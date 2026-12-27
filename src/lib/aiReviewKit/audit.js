@@ -1,5 +1,7 @@
 // 六彩种离线校验。纯函数，无网络或文件访问，不负责产生号码。
 // 返回的 anyPrize 表示本次响应内至少一注获得常规奖的理论概率，非收益率。
+// 池外补号额度由 poolSlack.js 统一给出：额度内记入 poolSlack（提示，不否决），超额度才算错误。
+import { slackOf, slackNote } from './poolSlack.js'
 function need(ok, reason) { if (!ok) throw new Error(reason) }
 const isInt = (x, a, b) => Number.isInteger(x) && x >= a && x <= b
 const arr = (xs, name) => {
@@ -14,11 +16,15 @@ function C(n,r) {
   return z
 }
 const rate = (wins,total) => ({wins,total,probability:wins/total,percent:+(100*wins/total).toFixed(8)})
-function zone(pool,xs,count,max,key) {
+function zone(pool,xs,count,max,key,game,slack) {
   arr(pool,key+' 候选池')
   need(pool.every(n=>isInt(n,1,max)),key+' 候选越界')
   arr(xs,key)
-  need(xs.length===count && xs.every((v,i)=>pool.includes(v) && (i===0||xs[i-1]<v)),key+' 数量、排序或池内成员不合规')
+  need(xs.length===count && xs.every((v,i)=>isInt(v,1,max) && (i===0||xs[i-1]<v)),key+' 数量、排序或取值范围不合规')
+  const quota=slackOf(game,key)
+  const out=xs.filter(v=>!pool.includes(v))
+  need(out.length<=quota,key+' 池外补号 '+out.join(',')+' 超出上限 '+quota+' 个')
+  out.forEach(v=>slack.push({zone:key,value:v}))
 }
 export function kl8Rates(n) {
   need(isInt(n,1,10),'快乐8玩法必须是 1 至 10 的整数')
@@ -56,14 +62,21 @@ function permutations(s) {
   return [...new Set([a+b+c,a+c+b,b+a+c,b+c+a,c+a+b,c+b+a])]
 }
 const canonical=s=>[...s].sort().join('')
-function triple(p,o) {
+function triple(p,o,game,slack) {
   const union=new Set(),groups=new Set(),seen=new Set(),overlap=[]
   for (const [name,n,kind] of [['group',2,3],['group3',1,2],['straight',3,0]]) {
     arr(p[name],name+' 池');arr(o[name],name)
     need(p[name].every(s=>typeof s==='string' && /^\d{3}$/.test(s) && (!kind || new Set(s).size===kind)),name+' 候选的类型、格式或数字重复次数不合法')
     need(o[name].length===n,name+' 条数不符合本接口')
+    const quota=slackOf(game,name)
+    let used=0
     for(const s of o[name]) {
-      need(p[name].includes(s),name+' 不在候选池内')
+      need(typeof s==='string' && /^\d{3}$/.test(s) && (!kind || new Set(s).size===kind),name+' 号码格式或数字重复次数不合法')
+      if(!p[name].includes(s)) {
+        need(used<quota,name+' 池外补号超出上限 '+quota+' 条')
+        used++
+        slack.push({zone:name,value:s})
+      }
       if(kind) {
         const k=canonical(s)
         need(!groups.has(k),'组选的等价排列重复')
@@ -113,11 +126,12 @@ export function verify(input,o) {
     if(input.stats!=null || h!=null) need(issueRank(h,game)<target,'历史期号泄漏或截止期非法')
     need(!('error' in o),'模型返回错误，不能当作正常票面')
     need(p && typeof p==='object','缺少候选池')
+    const slack=[]
     let out
     switch (game) {
       case 'kl8':
         need(isInt(play,1,10)&&['review','final'].includes(stage),'玩法或阶段有误')
-        zone(p,o.picks,play,80,'picks')
+        zone(p,o.picks,play,80,'picks',game,slack)
         if(stage==='final') need(textOK(o.summary)&&len(o.summary)<=60,'终审缺少合规 summary')
         else {
           need(o.confidence==='低'&&Array.isArray(o.key_points)&&isInt(o.key_points.length,2,4)&&o.key_points.every(textOK),'格式不合规')
@@ -125,22 +139,26 @@ export function verify(input,o) {
         }
         out=kl8Rates(play);break
       case 'fc3d':case 'pl3':
-        out=triple(p,o);note(o,[...o.straight,...o.group,...o.group3]);break
-      case 'qxc':
+        out=triple(p,o,game,slack);note(o,[...o.straight,...o.group,...o.group3]);break
+      case 'qxc': {
         arr(p.straight,'七星彩候选');p.straight.forEach(qxc)
         arr(o.straight,'七星彩结果')
-        need(o.straight.length===5&&o.straight.every(s=>p.straight.includes(s)),'七星彩必须有 5 条池内完整候选')
+        need(o.straight.length===5,'七星彩必须正好 5 条完整候选')
+        const qOut=o.straight.filter(s=>!p.straight.includes(s))
+        need(qOut.length<=slackOf(game,'straight'),'七星彩池外补号超出上限 '+slackOf(game,'straight')+' 条')
+        qOut.forEach(s=>{qxc(s);slack.push({zone:'straight',value:s})})
         out=seven(o.straight);note(o,o.straight);break
+      }
       case 'dlt':
-        zone(p.front,o.front,5,35,'front');zone(p.back,o.back,2,12,'back')
+        zone(p.front,o.front,5,35,'front',game,slack);zone(p.back,o.back,2,12,'back',game,slack)
         out=dual(game);note(o,o.front);break
       case 'ssq':
         need(fuyun==null||typeof fuyun==='boolean','fuyun 必须为布尔值或 null')
-        zone(p.red,o.red,6,33,'red');zone(p.blue,[o.blue],1,16,'blue')
+        zone(p.red,o.red,6,33,'red',game,slack);zone(p.blue,[o.blue],1,16,'blue',game,slack)
         out=dual(game,fuyun);note(o,o.red);break
       default:throw new Error('未知彩种')
     }
-    return {ok:true,game,issue,...out}
+    return {ok:true,game,issue,...out,poolSlack:slack.length?{used:slack,note:slackNote(slack)}:null}
   } catch(e) { return {ok:false,error:e.message} }
 }
 

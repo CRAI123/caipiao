@@ -11,6 +11,7 @@ import { resolveLlmSettings, callAi } from './_lib/ai.js'
 import { REVIEW_PROMPT } from '../src/lib/aiReviewKit/prompts.js'
 import { verify } from '../src/lib/aiReviewKit/audit.js'
 import { parseReview } from '../src/lib/aiReviewKit/index.js'
+import { applySlack, slackOf, slackNote } from '../src/lib/aiReviewKit/poolSlack.js'
 import { applyCors } from './_lib/http.js'
 import { getSql, ensureTables } from './_lib/neon.js'
 import { notesForPrompt, persistPredictions } from './_lib/learning.js'
@@ -82,17 +83,17 @@ function roundsSsq() {
     {
       name: '算法候选终选',
       prompt:
-        '第五轮：综合前面四轮的结论，只能从上面给出的算法候选池里终选本期号码——红球 6 个、蓝球 1 个，不得自创池外号码。' +
+        '第五轮：综合前面四轮的结论，以前面给出的算法候选池为主终选本期号码——红球 6 个、蓝球 1 个；红球、蓝球各最多补 1 个池外号并写明理由，超出额度的池外号会被程序丢弃。' +
         '只输出一个 JSON 对象，不要解释文字、不要代码块围栏。格式：' +
         jsonHintSsq() +
-        '。red 必须正好 6 个（1-33，升序、不重复），blue 必须正好 1 个（1-16），且都来自候选池；reasons 的键必须是上面出现过的红球号码。',
+        '。red 必须正好 6 个（1-33，升序、不重复），blue 必须正好 1 个（1-16）；reasons 的键必须是上面出现过的红球号码，池外补号也要给理由。',
       temperature: 0.3,
     },
     {
       name: '终审校验',
       prompt:
         '第六轮：终审校验上一轮结果——逐个检查：红球是否正好 6 个、在 1-33 之间且不重复；蓝球是否在 1-16 之间；是否都在算法候选池内。' +
-        '有不合规的立即替换为候选池里的次优号。只输出最终 JSON（格式同上一轮），不要解释文字、不要代码块围栏。' +
+          '不合规的立即替换为候选池里的次优号；但上轮标注了理由的池外补号（红球、蓝球各最多 1 个）可以保留，不要为了凑池内号把它换掉。只输出最终 JSON（格式同上一轮），不要解释文字、不要代码块围栏。' +
         'risk 必须写明「一等奖概率 1/17721088 不变」。',
       temperature: 0.2,
     },
@@ -133,17 +134,17 @@ function roundsDlt() {
     {
       name: '算法候选终选',
       prompt:
-        '第五轮：综合前面四轮的结论，只能从上面给出的算法候选池里终选本期号码——前区 5 个、后区 2 个，不得自创池外号码。' +
+        '第五轮：综合前面四轮的结论，以前面给出的算法候选池为主终选本期号码——前区 5 个、后区 2 个；前区、后区各最多补 1 个池外号并写明理由，超出额度的池外号会被程序丢弃。' +
         '只输出一个 JSON 对象，不要解释文字、不要代码块围栏。格式：' +
         jsonHintDlt() +
-        '。front 必须正好 5 个（1-35，升序、不重复），back 必须正好 2 个（1-12，升序、不重复），且都来自候选池；reasons 的键必须是上面出现过的前区号码。',
+        '。front 必须正好 5 个（1-35，升序、不重复），back 必须正好 2 个（1-12，升序、不重复）；reasons 的键必须是上面出现过的前区号码，池外补号也要给理由。',
       temperature: 0.3,
     },
     {
       name: '终审校验',
       prompt:
         '第六轮：终审校验上一轮结果——逐个检查：前区是否正好 5 个、在 1-35 之间且不重复；后区是否正好 2 个、在 1-12 之间且不重复；是否都在算法候选池内。' +
-        '有不合规的立即替换为候选池里的次优号。只输出最终 JSON（格式同上一轮），不要解释文字、不要代码块围栏。' +
+          '不合规的立即替换为候选池里的次优号；但上轮标注了理由的池外补号（前区、后区各最多 1 个）可以保留，不要为了凑池内号把它换掉。只输出最终 JSON（格式同上一轮），不要解释文字、不要代码块围栏。' +
         'risk 必须写明「一等奖概率 1/21425712 不变」。',
       temperature: 0.2,
     },
@@ -170,24 +171,24 @@ function roundsFor(len) {
     {
       name: '算法候选终选',
       prompt: is7
-        ? '第三轮：只能从上面给出的算法候选池里终选本期号码——直选 5 注，不得自创池外号码。' +
+        ? '第三轮：以上面给出的算法候选池为主终选本期号码——直选 5 注；若确实认为池子漏掉了关键组合，最多补 1 注池外号并写明理由，超出额度的池外号会被程序丢弃。' +
           '只输出一个 JSON 对象，不要解释文字、不要代码块围栏。格式：' +
           jsonHint(7) +
-          '。straight 必须正好 5 个，每个号码 7 位（前 6 位 0-9，后区 0-14，用空格分隔），且都来自候选池；reasons 的键必须是上面出现过的号码。'
-        : '第三轮：只能从上面给出的算法候选池里终选本期号码——直选 3 注、组六 2 注、组三 1 注，不得自创池外号码。' +
+          '。straight 必须正好 5 个，每个号码 7 位（前 6 位 0-9，后区 0-14，用空格分隔）；reasons 的键必须是上面出现过的号码，池外补号也要给理由。'
+        : '第三轮：以上面给出的算法候选池为主终选本期号码——直选 3 注、组六 2 注、组三 1 注；每类最多补 1 注池外号并写明理由，超出额度的池外号会被程序丢弃。' +
             '只输出一个 JSON 对象，不要解释文字、不要代码块围栏。格式：' +
             jsonHint(3) +
-            '。straight 必须正好 3 个、group 必须正好 2 个、group3 必须正好 1 个，且都来自候选池；reasons 的键必须是上面出现过的号码。',
+            '。straight 必须正好 3 个、group 必须正好 2 个、group3 必须正好 1 个；reasons 的键必须是上面出现过的号码，池外补号也要给理由。',
       temperature: 0.3,
     },
     {
       name: '终审校验',
       prompt: is7
-        ? '第四轮：终审校验上一轮结果——逐个检查：直选是否正好 5 注、是否都在算法候选池内、是否都是 7 位（前 6 位 0-9，后区 0-14）。' +
-          '有不合规的立即替换为候选池里的次优号。只输出最终 JSON（格式同上一轮），不要解释文字、不要代码块围栏。' +
+        ? '第四轮：终审校验上一轮结果——逐个检查：直选是否正好 5 注、是否都是 7 位（前 6 位 0-9，后区 0-14）。' +
+          '不合规的立即替换为候选池里的次优号；但上轮标注了理由的池外补号（最多 1 注）可以保留，不要为了凑池内号把它换掉。只输出最终 JSON（格式同上一轮），不要解释文字、不要代码块围栏。' +
           'risk 必须写明「每注直选 1/15000000 不变，一、二等奖为浮动奖金」。'
-        : '第四轮：终审校验上一轮结果——逐个检查：直选是否正好 3 注、组六 2 注、组三 1 注；是否都在算法候选池内；是否都是 3 位数字，组六三位互不相同，组三两同一异。' +
-            '有不合规的立即替换为候选池里的次优号。只输出最终 JSON（格式同上一轮），不要解释文字、不要代码块围栏。' +
+        : '第四轮：终审校验上一轮结果——逐个检查：直选是否正好 3 注、组六 2 注、组三 1 注；是否都是 3 位数字，组六三位互不相同，组三两同一异。' +
+            '不合规的立即替换为候选池里的次优号；但上轮标注了理由的池外补号（直选、组六、组三各最多 1 注）可以保留，不要为了凑池内号把它换掉。只输出最终 JSON（格式同上一轮），不要解释文字、不要代码块围栏。' +
             'risk 必须写明「每注直选 1/1000、组六约 1/167、组三约 1/333 不变」。',
       temperature: 0.2,
     },
@@ -425,28 +426,35 @@ function sanitizeAlgo(raw, digitCount = 3) {
   return { straight, group, group3 }
 }
 
-/** 终选号码必须落在算法候选池内 */
-function restrictToPool(picks, algo) {
+/** 终选号码以算法候选池为主，池外号只在额度内保留（额度见 poolSlack.js） */
+function restrictToPool(picks, algo, game, needs) {
   if (!picks || !algo) return picks
+  const outOfPool = []
+  const take = (list, poolList, quota, need, zone) => {
+    const r = applySlack(list || [], poolList || [], quota, need)
+    r.outOfPool.forEach((v) => outOfPool.push({ zone, value: v }))
+    return r.picks
+  }
   if (algo.kind === 'ssq') {
-    return {
-      ...picks,
-      red: (picks.red || []).filter((n) => algo.red.includes(n)),
-      blue: algo.blue.includes(picks.blue) ? picks.blue : null,
+    const red = take(picks.red, algo.red, slackOf(game, 'red'), needs.red, 'red')
+    let blue = picks.blue
+    if (blue != null && !algo.blue.includes(blue)) {
+      if (slackOf(game, 'blue') > 0) outOfPool.push({ zone: 'blue', value: blue })
+      else blue = null
     }
+    return { ...picks, red, blue, outOfPool }
   }
   if (algo.kind === 'dlt') {
-    return {
-      ...picks,
-      front: (picks.front || []).filter((n) => algo.front.includes(n)),
-      back: (picks.back || []).filter((n) => algo.back.includes(n)),
-    }
+    const front = take(picks.front, algo.front, slackOf(game, 'front'), needs.front, 'front')
+    const back = take(picks.back, algo.back, slackOf(game, 'back'), needs.back, 'back')
+    return { ...picks, front, back, outOfPool }
   }
   return {
     ...picks,
-    straight: (picks.straight || []).filter((n) => algo.straight.includes(n)),
-    group: (picks.group || []).filter((n) => algo.group.includes(n)),
-    group3: (picks.group3 || []).filter((n) => algo.group3.includes(n)),
+    straight: take(picks.straight, algo.straight, slackOf(game, 'straight'), needs.straight, 'straight'),
+    group: take(picks.group, algo.group, slackOf(game, 'group'), needs.group, 'group'),
+    group3: take(picks.group3, algo.group3, slackOf(game, 'group3'), needs.group3, 'group3'),
+    outOfPool,
   }
 }
 
@@ -610,12 +618,12 @@ export default async function handler(req, res) {
                 ? '只输出一个 JSON 对象，不要任何解释文字、不要代码块围栏。格式：' +
                   jsonHintSsq() +
                   '。red 必须正好 6 个（1-33，升序、不重复），blue 必须正好 1 个（1-16）。' +
-                  '只能从上面给出的算法候选池里选，不得自创池外号码。'
+                  '以算法候选池为主，最多补 1 个红球池外号并给出理由。'
                 : isDlt
                   ? '只输出一个 JSON 对象，不要任何解释文字、不要代码块围栏。格式：' +
                     jsonHintDlt() +
                     '。front 必须正好 5 个（1-35，升序、不重复），back 必须正好 2 个（1-12，升序、不重复）。' +
-                    '只能从上面给出的算法候选池里选，不得自创池外号码。'
+                    '以算法候选池为主，前区、后区各最多补 1 个池外号并给出理由。'
                   : '只输出一个 JSON 对象，不要任何解释文字、不要代码块围栏。格式：' +
                     jsonHint(digitCount) +
                     '。' +
@@ -624,7 +632,7 @@ export default async function handler(req, res) {
                       : digitCount === 7
                         ? 'straight 必须正好 5 注直选（每注 7 位：前 6 位 0-9，后区 0-14，用空格分隔）；'
                         : 'straight 必须正好 5 注直选（每注 5 位数字）；') +
-                    '只能从上面给出的算法候选池里选，不得自创池外号码。',
+                    '以算法候选池为主，每类最多补 1 注池外号并给出理由。',
             },
           ],
           { maxTokens: 2000, temperature: 0.2 },
@@ -639,7 +647,15 @@ export default async function handler(req, res) {
     let finalSource = 'ai'
     let finalNote = ''
     if (algoPool) {
-      const restricted = restrictToPool(picks, algoPool)
+      const restricted = restrictToPool(picks, algoPool, game, {
+        red: needRed,
+        blue: needBlue,
+        front: needFront,
+        back: needBack,
+        straight: needStraight,
+        group: needGroup,
+        group3: needGroup3,
+      })
       const fillTo = (have, poolList, need) => {
         const out = [...have]
         for (const n of poolList) {
@@ -686,8 +702,8 @@ export default async function handler(req, res) {
         picks = { ...restricted, red, blue }
         const missing = needRed - inRed + (needBlue - inBlue)
         finalNote = missing
-          ? `Agent 多轮终选 ${inRed + inBlue}/${needRed + needBlue} 个号码在池内，其余 ${missing} 个由算法候选补齐`
-          : 'AI 已在算法候选池内完成终选'
+          ? `Agent 多轮终选 ${inRed + inBlue}/${needRed + needBlue} 个号码已确定，其余 ${missing} 个由算法候选补齐`
+          : 'Agent 多轮终选完成'
       } else if (isDlt) {
         const inFront = Math.min(restricted.front.length, needFront)
         const inBack = Math.min(restricted.back.length, needBack)
@@ -696,24 +712,35 @@ export default async function handler(req, res) {
         picks = { ...restricted, front, back }
         const missing = needFront - inFront + (needBack - inBack)
         finalNote = missing
-          ? `Agent 多轮终选 ${inFront + inBack}/${needFront + needBack} 个号码在池内，其余 ${missing} 个由算法候选补齐`
-          : 'AI 已在算法候选池内完成终选'
+          ? `Agent 多轮终选 ${inFront + inBack}/${needFront + needBack} 个号码已确定，其余 ${missing} 个由算法候选补齐`
+          : 'Agent 多轮终选完成'
       } else {
-        // AI 的池内终选保留，缺的注数用算法候选池顺序补齐，避免整份作废
+        // AI 的终选保留（含额度内池外补号），缺的注数用算法候选池顺序补齐，避免整份作废
+        const inStraight = Math.min(restricted.straight.length, needStraight)
+        const inGroup = Math.min(restricted.group.length, needGroup)
+        const inGroup3 = Math.min(restricted.group3.length, needGroup3)
         const straight = fillTo(restricted.straight, algoPool.straight, needStraight)
         const group = fillTo(restricted.group, algoPool.group, needGroup)
         const group3 = fillTo(restricted.group3, algoPool.group3, needGroup3)
         const totalNeed = needStraight + needGroup + needGroup3
-        const missing =
-          needStraight - straight.length + (needGroup - group.length) + (needGroup3 - group3.length)
+        const missing = needStraight - inStraight + (needGroup - inGroup) + (needGroup3 - inGroup3)
         picks = { ...restricted, straight, group, group3 }
         finalSource = 'ai'
         finalNote = missing
-          ? `Agent 多轮终选 ${totalNeed - missing}/${totalNeed} 注在池内，其余 ${missing} 注由算法候选补齐`
-          : 'AI 已在算法候选池内完成终选'
+          ? `Agent 多轮终选 ${totalNeed - missing}/${totalNeed} 注已确定，其余 ${missing} 注由算法候选补齐`
+          : 'Agent 多轮终选完成'
       }
     } else {
       finalNote = '客户端未提供算法候选池，按 AI 原始结果展示'
+    }
+    // 池外补号：逐条补一条诚实理由，并在说明里显式标注，不允许静默混入
+    const slackList = Array.isArray(picks?.outOfPool) ? picks.outOfPool : []
+    if (slackList.length) {
+      picks = { ...picks, reasons: { ...(picks.reasons || {}) } }
+      for (const { value } of slackList) {
+        if (value != null && !picks.reasons[value]) picks.reasons[value] = '池外补号：无算法依据，仅 AI 判断'
+      }
+      finalNote = [finalNote, slackNote(slackList)].filter(Boolean).join('；')
     }
 
     // ---- 独立复核（复核模型 gpt-6-sol）：只核验结构与池内约束，不改动票面 ----
@@ -771,6 +798,8 @@ export default async function handler(req, res) {
           rounds[rounds.length - 1].text
         : rounds[rounds.length - 1].text,
       picks,
+      // 池外补号（仅 AI 判断，无算法依据）：额度见 poolSlack.js，不改变中奖概率
+      outOfPool: slackList,
       finalSource,
       finalNote,
       algoPicks: algoPool

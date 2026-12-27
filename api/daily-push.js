@@ -26,10 +26,11 @@ import { fetchSsqDraws } from './_lib/ssq.js'
 import { resolveLlmSettings, callAi } from './_lib/ai.js'
 import { REVIEW_PROMPT } from '../src/lib/aiReviewKit/prompts.js'
 import { verify } from '../src/lib/aiReviewKit/audit.js'
+import { applySlack, slackOf, slackNote } from '../src/lib/aiReviewKit/poolSlack.js'
 import { parseReview, parseJsonLoose } from '../src/lib/aiReviewKit/index.js'
 import { scoreBalls, pickBalanced, BALL_MAX, comb } from '../src/lib/stats.js'
 import { v7Recommend } from '../src/lib/kl8V7.js'
-import { KL8_PLAY, KL8_PLAY_LABEL } from '../src/lib/kl8Math.js'
+import { KL8_PLAY, KL8_PLAY_LABEL, KL8_RESULT_SCHEMA } from '../src/lib/kl8Math.js'
 import {
   auditInputOf,
   summarizeDigit,
@@ -65,7 +66,7 @@ const HISTORY_KEY = 'daily_push_history'
 const FRESH_RETRY_MS = 1500
 // Agent 多轮终选与站内共用同一套结构版本号，只有同版本的历史结果才复用
 const DIGIT_SCHEMA = 9
-export const KL8_SCHEMA = 5
+export const KL8_SCHEMA = KL8_RESULT_SCHEMA
 // 夜间学习批次（22:00）预生成的次日快乐8终选，14:00 推送直接复用
 const PREWARM_KL8_KEY = 'push_prewarm_kl8'
 // 单个 AI 调用最多等这么久，超时就发算法结果，避免整个推送被拖死
@@ -368,7 +369,6 @@ export async function buildDigitAi({ game, label, draws, sql, llm }) {
   const needStraight = is7 ? 5 : 3
   const needGroup = is7 ? 0 : 2
   const needGroup3 = is7 ? 0 : 1
-  const totalNeed = needStraight + needGroup + needGroup3
   const drawId = Number(draws?.[0]?.id)
   const summary = (is7 ? summarizeQxc : summarizeDigit)(draws, 100)
   if (!drawId || !summary) return null
@@ -429,12 +429,12 @@ export async function buildDigitAi({ game, label, draws, sql, llm }) {
             ? '{"straight":["7 2 4 7 6 3 14","1 9 3 5 2 8 12","3 0 8 4 9 1 6","5 5 2 7 0 8 11","0 6 1 3 4 7 9"],' +
                 '"reasons":{"7 2 4 7 6 3 14":"理由","1 9 3 5 2 8 12":"理由","3 0 8 4 9 1 6":"理由","5 5 2 7 0 8 11":"理由","0 6 1 3 4 7 9":"理由"},' +
                 '"analysis":"不少于20字的结构分析","summary":"60 字内","risk":"一句风险提示"}。' +
-              'straight 必须正好 5 个，每注 7 位（前 6 位 0-9，后区 0-14，用空格分隔），且都只能来自上面给出的候选池。' +
+              'straight 必须正好 5 个，每注 7 位（前 6 位 0-9，后区 0-14，用空格分隔），以候选池为主，最多补 1 注池外号并给出理由。' +
               'reasons 必须为这 5 注逐注给出理由（键与号码字符串完全一致，不能只给一个），analysis / summary / risk 都必须非空。'
             : '{"straight":["123","456","789"],"group":["135","246"],"group3":["112"],' +
                 '"reasons":{"123":"理由","456":"理由","789":"理由","135":"理由","246":"理由","112":"理由"},' +
                 '"analysis":"不少于20字的结构分析","summary":"60 字内","risk":"一句风险提示"}。' +
-                'straight 必须正好 3 个、group 正好 2 个、group3 正好 1 个，且都只能来自上面给出的候选池。' +
+                'straight 必须正好 3 个、group 正好 2 个、group3 正好 1 个，以候选池为主，每类最多补 1 注池外号并给出理由。' +
                 'reasons 必须为这 6 注逐注给出理由（键与号码字符串完全一致，不能只给一个），analysis / summary / risk 都必须非空。'),
       },
     ]
@@ -472,10 +472,27 @@ export async function buildDigitAi({ game, label, draws, sql, llm }) {
       [...new Set((Array.isArray(arr) ? arr : []).map((x) => String(x).replace(/\D/g, '')))]
         .filter((n) => n.length === digitCount)
         .slice(0, max)
-    // AI 选中的（先过滤到池内），不足的用算法池顺序补齐——不因为缺一两注就整份作废
-    const sAi = pickInPool(is7 ? takeQxc(obj?.straight, 12) : take(obj?.straight, 12), pool.straight, needStraight)
-    const gAi = is7 ? [] : pickInPool(take(obj?.group, 8), pool.group, needGroup)
-    const g3Ai = is7 ? [] : pickInPool(take(obj?.group3, 5), pool.group3, needGroup3)
+    // AI 选中的：池内号全保留，池外号只在额度内补，其余用算法池顺序补齐——不因为缺一两注就整份作废
+    const sRes = applySlack(
+      is7 ? takeQxc(obj?.straight, 12) : take(obj?.straight, 12),
+      pool.straight,
+      slackOf(game, 'straight'),
+      needStraight,
+    )
+    const gRes = is7
+      ? { picks: [], outOfPool: [] }
+      : applySlack(take(obj?.group, 8), pool.group, slackOf(game, 'group'), needGroup)
+    const g3Res = is7
+      ? { picks: [], outOfPool: [] }
+      : applySlack(take(obj?.group3, 5), pool.group3, slackOf(game, 'group3'), needGroup3)
+    const sAi = sRes.picks
+    const gAi = gRes.picks
+    const g3Ai = g3Res.picks
+    const outOfPool = [
+      ...sRes.outOfPool.map((v) => ({ zone: 'straight', value: v })),
+      ...gRes.outOfPool.map((v) => ({ zone: 'group', value: v })),
+      ...g3Res.outOfPool.map((v) => ({ zone: 'group3', value: v })),
+    ]
     const fillTo = (have, poolList, need) => {
       const out = [...have]
       for (const n of poolList) {
@@ -489,9 +506,17 @@ export async function buildDigitAi({ game, label, draws, sql, llm }) {
     const group3 = fillTo(g3Ai, pool.group3 || [], needGroup3)
     const missing =
       needStraight - sAi.length + (needGroup - gAi.length) + (needGroup3 - g3Ai.length)
-    const note = missing
-      ? `Agent 多轮终选 ${totalNeed - missing}/${totalNeed} 注在池内，其余 ${missing} 注由算法候选补齐`
-      : 'AI 已在算法候选池内完成终选'
+    // 池外补号必须逐条给出理由，模型漏写时由程序补一条诚实说明
+    const reasons = { ...(obj?.reasons && typeof obj.reasons === 'object' ? obj.reasons : {}) }
+    for (const { value } of outOfPool) {
+      if (!reasons[value]) reasons[value] = '池外补号：无算法依据，仅 AI 判断'
+    }
+    const noteParts = []
+    if (outOfPool.length) noteParts.push(`Agent 多轮终选含 ${outOfPool.length} 注池外补号`)
+    if (missing) noteParts.push(`其余 ${missing} 注由算法候选补齐`)
+    if (!noteParts.length) noteParts.push('AI 已在算法候选池内完成终选')
+    if (outOfPool.length) noteParts.push(slackNote(outOfPool))
+    const note = noteParts.join('；')
     const summaryText = String(obj?.summary || '').slice(0, 200)
     const risk = is7
       ? '每注直选 1/15000000 不变，一、二等奖为浮动奖金。'
@@ -509,7 +534,7 @@ export async function buildDigitAi({ game, label, draws, sql, llm }) {
       : { game, issue: issueNext, history_end: histEnd, pool: { straight: pool.straight, group: pool.group, group3: pool.group3 } }
     const audit = verify(auditIn, {
       ...auditOut,
-      reasons: obj?.reasons && typeof obj.reasons === 'object' ? obj.reasons : {},
+      reasons,
       analysis: String(obj?.analysis || '').slice(0, 400),
       summary: summaryText.slice(0, 80),
       risk,
@@ -547,7 +572,8 @@ export async function buildDigitAi({ game, label, draws, sql, llm }) {
         straight,
         group,
         group3,
-        reasons: obj?.reasons && typeof obj.reasons === 'object' ? obj.reasons : {},
+        reasons,
+        outOfPool,
         summary: summaryText,
         risk,
       },
@@ -569,6 +595,7 @@ export async function buildDigitAi({ game, label, draws, sql, llm }) {
     return {
       ...base,
       picks: { straight, group, group3 },
+      outOfPool,
       source: 'ai',
       note,
       summary: summaryText,
@@ -579,11 +606,6 @@ export async function buildDigitAi({ game, label, draws, sql, llm }) {
   } catch (e) {
     return { ...base, note: `Agent 多轮终选失败（${e.message || e}），已回退算法前${is7 ? '五' : '三'}` }
   }
-}
-
-/** 按顺序取候选池里出现过的号码，凑够 max 个 */
-function pickInPool(list, pool, max) {
-  return [...new Set(list)].filter((n) => pool.includes(n)).slice(0, max)
 }
 
 /** 3D/排列三/七星彩：算法候选池 Top 注（写 learning_predictions algo:pool 行用） */
@@ -622,6 +644,7 @@ export async function buildKl8Ai({ draws, built, sql, llm }) {
         return {
           ...base,
           ten: [...r.final10].sort((a, b) => a - b),
+          outOfPool: Array.isArray(r.outOfPool) ? r.outOfPool : [],
           source: r.final10Source === 'algo' ? 'algo' : 'ai',
           note: r.final10Note || '',
           cached: true,
@@ -693,11 +716,12 @@ export async function buildKl8Ai({ draws, built, sql, llm }) {
       AI_TIMEOUT_MS,
     )
     const obj = extractJson(raw)
-    const picked = [
+    // 池外补号：算法 20 码仍是主口径，AI 若坚持选池外号，只在额度内保留并显式标注
+    const rawPicks = [
       ...new Set((Array.isArray(obj?.picks) ? obj.picks : []).map(Number).filter(Number.isInteger)),
     ]
-      .filter((n) => wide.includes(n))
-      .slice(0, KL8_PLAY)
+    const slackPick = applySlack(rawPicks, wide, slackOf('kl8'), KL8_PLAY)
+    const picked = slackPick.picks
     if (picked.length) {
       // 不足时按算法融合顺序补齐，保证永远正好 KL8_PLAY 码
       const ten = [...picked]
@@ -706,8 +730,10 @@ export async function buildKl8Ai({ draws, built, sql, llm }) {
         if (!ten.includes(n)) ten.push(n)
       }
       const finalTen = ten.slice(0, KL8_PLAY).sort((a, b) => a - b)
+      // 审计池用「算法候选 + 算法融合号」：池外补号由额度校验，不能用补号反过来撑大池子
+      const auditPool = [...new Set([...wide, ...algoTen])].sort((a, b) => a - b)
       const kAudit = verify(
-        { game: 'kl8', issue: String(drawId), play: KL8_PLAY, pool: [...new Set(picked.concat(finalTen))].sort((a, b) => a - b), stage: 'final' },
+        { game: 'kl8', issue: String(drawId), play: KL8_PLAY, pool: auditPool, stage: 'final' },
         { picks: finalTen, summary: String(obj?.summary || '').slice(0, 60) || '推送端终审' },
       )
       const kReview = await reviewOnce(llm, {
@@ -721,14 +747,19 @@ export async function buildKl8Ai({ draws, built, sql, llm }) {
       return {
         ...base,
         ten: finalTen,
+        outOfPool: slackPick.outOfPool,
         source: 'ai',
         audit: kAudit,
         reviewAudit: kReview,
         reviewModel: reviewModelOf(llm),
-        note:
+        note: [
           picked.length === KL8_PLAY
             ? '算法 20 码 → AI 终审完成'
             : `AI 终审给出 ${picked.length} 个有效号，其余 ${KL8_PLAY - picked.length} 个由算法融合补齐`,
+          slackNote(slackPick.outOfPool),
+        ]
+          .filter(Boolean)
+          .join('；'),
         summary: String(obj?.summary || '').slice(0, 200),
       }
     }
@@ -994,6 +1025,13 @@ function kl8AiLines(ai) {
     HR,
     line(`**${tag} · 第 ${ai.nextId} 期 ${KL8_PLAY} 码**（${head}）\n<font color='red'>${ai.ten.map(pad).join(' ')}</font>`),
     line(grey(`算法候选 20 码：${ai.wide.map(pad).join(' ')}`)),
+    ai.outOfPool && ai.outOfPool.length
+      ? line(
+          grey(
+            `池外补号 ${ai.outOfPool.map(pad).join(' ')}（仅 AI 判断，无算法依据；不改变中奖概率）`,
+          ),
+        )
+      : null,
     ai.summary ? line(grey(ai.summary)) : null,
     line(grey(`${ai.note || ''}${ai.cached ? ' · 复用站内已生成结果' : ''}`)),
   ].filter(Boolean)
@@ -1008,11 +1046,19 @@ function digitAiLines(ai, digitCount = 3) {
   const poolLine = is7
     ? `算法池 直选 ${ai.pool.straight.length} 注`
     : `算法池 ${ai.pool.straight.length}/${ai.pool.group.length}/${ai.pool.group3.length} 注（直选/组六/组三）`
+  const outOfPool = Array.isArray(ai.outOfPool) ? ai.outOfPool : []
   return [
     HR,
     line(grey(poolLine)),
     line(`**${tag}** 直选 ${red(p.straight.join('　'))}`),
     is7 ? null : line(`组六 ${red(p.group.join(' '))}　组三 ${red(p.group3.join(' '))}`),
+    outOfPool.length
+      ? line(
+          grey(
+            `池外补号 ${outOfPool.map((x) => (x && typeof x === 'object' ? x.value : x)).join('、')}（仅 AI 判断，无算法依据）`,
+          ),
+        )
+      : null,
     ai.cached ? line(grey('复用站内已生成结果')) : null,
   ].filter(Boolean)
 }

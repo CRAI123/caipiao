@@ -20,7 +20,7 @@ import {
   isOdd,
 } from '../src/lib/stats.js'
 import { v7Recommend } from '../src/lib/kl8V7.js'
-import { kl8PlayStats, KL8_PLAY_LABEL } from '../src/lib/kl8Math.js'
+import { kl8PlayStats, KL8_PLAY_LABEL, KL8_RESULT_SCHEMA } from '../src/lib/kl8Math.js'
 import { kl8Calibration } from '../src/lib/kl8Calib.js'
 import { resolveLlmSettings } from './_lib/ai.js'
 import { createMeter } from './_lib/meter.js'
@@ -29,6 +29,7 @@ import { getSql, ensureTables } from './_lib/neon.js'
 import { loadLearning, persistPredictions } from './_lib/learning.js'
 import { GAME_PROMPTS, REVIEW_PROMPT, PROMPT_VERSION } from '../src/lib/aiReviewKit/prompts.js'
 import { verify, kl8Rates } from '../src/lib/aiReviewKit/audit.js'
+import { applySlack, slackOf, slackNote } from '../src/lib/aiReviewKit/poolSlack.js'
 import { parseReview } from '../src/lib/aiReviewKit/index.js'
 
 export const config = { maxDuration: 60 }
@@ -52,8 +53,8 @@ const withRole = (messages, m) =>
   )
 const TEMPS = [0.65, 0.85, 1.0]
 const ROUND2_WEIGHT = 1.5
-// 结果结构版本：v6 起接入六彩种专属提示词、程序概率校验与独立复核
-const SCHEMA = 6
+// 结果结构版本：v7 起允许限额内的池外补号（outOfPool），与推送端共用同一常量
+const SCHEMA = KL8_RESULT_SCHEMA
 
 const bandOf = (n) => Math.min(3, Math.floor((n - 1) / 20))
 const pad = (n) => String(n).padStart(2, '0')
@@ -167,7 +168,7 @@ function buildContext(draws, play, v7, calib, bt) {
 
 function schemaPrompt(play) {
   return `硬性规则（与旧指令冲突时以本段为准）：
-1. 只处理当前阶段的候选列表：picks 必须正好 ${play} 个、互不重复、升序，且全部来自推荐池 30 码。
+1. picks 必须正好 ${play} 个、互不重复、升序。优先使用推荐池 30 码里的号；若你判断池子确实漏掉了关键号码，最多可以补 ${slackOf('kl8')} 个池外号（1-80 内），其余仍从推荐池取。
 2. 选一、选二、选三不强制覆盖四个区间；任何玩法都不需要用「区间均衡」凑号。
 3. confidence 固定为「低」，它只是旧界面兼容字段，不能换算成中奖率或胜率。
 4. 热度、遗漏、模型票数、温度、图表形状只作结构描述，不得解释为下一期概率。
@@ -518,9 +519,12 @@ ${schemaPrompt(k)}`
     const round1 = round1Raw
       .filter(Boolean)
       .map(({ model, obj, temp }) => {
-        const picks = [...new Set(obj.picks.map(Number))].filter((n) => poolSet.has(n)).slice(0, k)
-        return picks.length >= Math.min(k, 3)
-          ? { model, obj, picks, temp, weight: weightFor(model, temp) }
+        const all = [...new Set(obj.picks.map(Number))]
+          .filter((n) => Number.isInteger(n) && n >= 1 && n <= BALL_MAX)
+          .slice(0, k)
+        // 有效性仍以「池内号够数」为准，防止模型完全无视候选池；池外号保留下来供补号计票
+        return all.filter((n) => poolSet.has(n)).length >= Math.min(k, 3)
+          ? { model, obj, picks: all, temp, weight: weightFor(model, temp) }
           : null
       })
       .filter(Boolean)
@@ -577,8 +581,12 @@ ${schemaPrompt(k)}`
     const round2 = round2Raw
       .filter(Boolean)
       .map(({ model, obj }) => {
-        const picks = [...new Set(obj.picks.map(Number))].filter((n) => poolSet.has(n)).slice(0, k)
-        return picks.length >= Math.min(k, 3) ? { model, obj, picks } : null
+        const all = [...new Set(obj.picks.map(Number))]
+          .filter((n) => Number.isInteger(n) && n >= 1 && n <= BALL_MAX)
+          .slice(0, k)
+        return all.filter((n) => poolSet.has(n)).length >= Math.min(k, 3)
+          ? { model, obj, picks: all }
+          : null
       })
       .filter(Boolean)
 
@@ -610,9 +618,38 @@ ${schemaPrompt(k)}`
     for (const { picks } of [...round1, ...round2]) {
       for (const n of picks) hitsMap[n] = (hitsMap[n] || 0) + 1
     }
+    // ---- 池外补号计票：同一池外号至少被 2 个模型选中，才允许在额度内补进终选 ----
+    const slackLimit = slackOf('kl8')
+    const outVotes = new Map()
+    const countOut = (picks, modelId, w) => {
+      picks
+        .filter((n) => !poolSet.has(n))
+        .forEach((n) => {
+          const cur = outVotes.get(n) || { score: 0, models: new Set() }
+          cur.score += w
+          cur.models.add(modelId)
+          outVotes.set(n, cur)
+        })
+    }
+    round1.forEach(({ model, picks, weight }) => countOut(picks, model.id, weight))
+    round2.forEach(({ model, picks }) =>
+      countOut(picks, model.id, modelW[MODELS.indexOf(model)] * ROUND2_WEIGHT),
+    )
+    const slackCandidates = [...outVotes.entries()]
+      .filter(([, v]) => v.models.size >= 2)
+      .sort((a, b) => b[1].score - a[1].score)
+      .slice(0, slackLimit)
+      .map(([n]) => Number(n))
     // 第二次收敛：按目标玩法收敛到 k 个，另出一份 20 码候选供终审
     const ten = finalize10(v7.pool, voteMap, hitsMap, k, mixW)
     const wide = finalize10(v7.pool, voteMap, hitsMap, Math.max(20, k), mixW)
+    // 算法池为主：池外补号只在额度内插到最前，额度外一律回退池内
+    const tenSlack = applySlack(
+      [...slackCandidates, ...ten.map((x) => x.n)],
+      [...poolSet],
+      slackLimit,
+      k,
+    )
 
     // 第三次：把 20 码算法候选交给 AI 终审，让它自己决定最终 k 码（失败则回退算法结果）
     const candLine = wide.map((x) => `${pad(x.n)}(算法${x.algo}/票${x.ai})`).join(' ')
@@ -623,20 +660,21 @@ ${schemaPrompt(k)}`
         role: 'system',
         content:
           '你是快乐8研究助手，现在做第 13 步终审。候选号已按「底层算法评分 × 12 轮模型投票」排好序。' +
-          `任务：从这 ${wide.length} 个候选里挑出正好 ${k} 个（可以放弃算法排名靠后的号）。` +
+          `任务：从这 ${wide.length} 个候选里挑出正好 ${k} 个（可以放弃算法排名靠后的号；若确有候选池漏掉的关键号，最多补 ${slackLimit} 个 1-80 内的池外号）。` +
           '只输出一行 JSON，不要代码块、不要逐号理由、不要任何解释：' +
           `{"picks":[${demoPicks}],"summary":"60 字内"}。` +
-          `picks 必须正好 ${k} 个、不重复、且只能来自候选；不要承诺中奖。`,
+          `picks 必须正好 ${k} 个、不重复；不要承诺中奖。`,
       },
       {
         role: 'user',
         content: [context, '', `终审候选（算法分/票分）：${candLine}`, '', `请给出终审的 ${k} 个号码。`].join('\n'),
       },
     ]
+    // 回退口径保持纯算法融合：只有 AI 终审真正返回号码时才可能带池外补号
     let finalTen = ten.map((x) => x.n)
+    let outOfPool = []
     let finalTenSource = 'algo'
     let finalTenNote = ''
-    const wideNums = wide.map((x) => x.n)
     try {
       // 终审用小模型即可（opus 在“只输出一行 JSON”上反而容易夹带解释，导致解析失败）
       const judgeModel = KL8_JUDGE_MODEL
@@ -662,27 +700,33 @@ ${schemaPrompt(k)}`
         if (r.configError) break
       }
       if (!judge) console.error('[ai-deep] 终审返回无法解析：', String(judgeRaw).slice(0, 300))
-      const picked = [...new Set((judge?.picks || []).map(Number))]
-        .filter((n) => wideNums.includes(n))
-        .slice(0, k)
-      if (picked.length) {
-        // 终审不足 k 个时按算法融合顺序补齐，保证永远正好给出 k 个
-        const filled = [...picked]
-        for (const n of finalTen) {
-          if (filled.length >= k) break
-          if (!filled.includes(n)) filled.push(n)
-        }
-        finalTen = filled.slice(0, k)
+      const judgeAll = [...new Set((judge?.picks || []).map(Number))].filter(
+        (n) => Number.isInteger(n) && n >= 1 && n <= BALL_MAX,
+      )
+      if (judgeAll.length) {
+        // 终审不足 k 个时按算法融合顺序补齐；池外补号总量统一由 applySlack 控制在额度内
+        const ordered = [...judgeAll, ...tenSlack.picks.filter((n) => !judgeAll.includes(n))]
+        const merged = applySlack(ordered, [...poolSet], slackLimit, k)
+        finalTen = [...merged.picks].sort((a, b) => a - b)
+        outOfPool = merged.outOfPool
         finalTenSource = 'ai'
+        const inPoolPicked = merged.picks.filter((n) => poolSet.has(n)).length
+        const parts = [`AI 终审给出 ${inPoolPicked} 个池内号`]
+        if (merged.outOfPool.length) parts.push(`${merged.outOfPool.length} 个池外补号`)
+        if (k - merged.picks.length > 0) parts.push(`其余 ${k - merged.picks.length} 个按算法融合顺序补齐`)
         finalTenNote =
-          picked.length === k
+          inPoolPicked === k && !merged.outOfPool.length
             ? String(judge.summary || '').slice(0, 200)
-            : `AI 终审给出 ${picked.length} 个有效号，其余 ${k - picked.length} 个按算法融合顺序补齐`
+            : parts.join('，')
       } else {
         finalTenNote = '终审未给出有效号码，已采用算法融合结果'
       }
     } catch (e) {
       finalTenNote = `终审调用失败（${e.message || e}），已回退到算法融合结果`
+    }
+    // 池外补号必须显式标注，不允许静默混入
+    if (outOfPool.length) {
+      finalTenNote = [finalTenNote, slackNote(outOfPool)].filter(Boolean).join('；')
     }
 
     // ---- 程序概率校验 + 独立复核（只核验与解释，不改动模型票面）----
@@ -745,13 +789,16 @@ ${schemaPrompt(k)}`
       final10: finalTen,
       final10Source: finalTenSource,
       final10Note: finalTenNote,
+      // 池外补号（仅 AI 判断，无算法依据）：额度由 poolSlack.js 统一给出，不改变中奖概率
+      outOfPool,
+      poolSlackLimit: slackLimit,
       algo10: ten.map((x) => x.n),
       final10Detail: finalTen
         .map((n) => {
           const w = wide.find((x) => x.n === n)
-          return w ? { n, ai: w.ai, algo: w.algo, total: Math.round(w.total * 100), hits: w.hits } : null
-        })
-        .filter(Boolean),
+          if (w) return { n, ai: w.ai, algo: w.algo, total: Math.round(w.total * 100), hits: w.hits }
+          return { n, ai: Math.round((voteMap[n] ? 1 : 0) * 100), algo: 0, total: 0, hits: hitsMap[n] || 0, outOfPool: true }
+        }),
       votes,
       report: {
         confidence: best?.obj?.confidence || '低',

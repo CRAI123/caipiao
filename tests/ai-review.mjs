@@ -8,6 +8,7 @@ import assert from 'node:assert/strict'
 import { verify, settle, summarize, kl8Rates } from '../src/lib/aiReviewKit/audit.js'
 import { GAME_PROMPTS, REVIEW_PROMPT, AFTER_DRAW_PROMPT, PROMPT_VERSION, THEORY_NOTE } from '../src/lib/aiReviewKit/prompts.js'
 import { parseJsonLoose, parseReview, fmtRate, buildAuditInput } from '../src/lib/aiReviewKit/index.js'
+import { applySlack } from '../src/lib/aiReviewKit/poolSlack.js'
 
 const results = []
 function check(name, fn) {
@@ -120,6 +121,94 @@ check('双色球 fuyun 必须是布尔值或 null', () => {
   assert.equal(r.ok, false)
   assert.match(r.error, /fuyun/)
   return r.error
+})
+
+console.log('\n[C2] 池外补号额度（算法池为主，限额内可补，超限报错）')
+const rk = (xs) => Object.fromEntries(xs.map((x) => [String(x), '示例理由']))
+check('额度内池外补号通过，并被显式标注', () => {
+  const input = { game: 'dlt', issue: '26014', pool: { front: [1, 2, 3, 4, 5], back: [1, 2] } }
+  const out = {
+    front: [1, 2, 3, 4, 20],
+    back: [1, 2],
+    reasons: rk([1, 2, 3, 4, 20]),
+    analysis: 'x',
+    summary: 'x',
+    risk: 'x',
+  }
+  const r = verify(input, out)
+  assert.equal(r.ok, true, r.error)
+  assert.equal(r.poolSlack.used.length, 1)
+  assert.equal(r.poolSlack.used[0].value, 20)
+  assert.match(r.poolSlack.note, /池外补号/)
+  assert.match(r.poolSlack.note, /不改变中奖概率/)
+  return r.poolSlack.note
+})
+check('池外补号超额度报错（大乐透前区最多 1 个）', () => {
+  const input = { game: 'dlt', issue: '26014', pool: { front: [1, 2, 3, 4, 5], back: [1, 2] } }
+  const out = {
+    front: [1, 2, 3, 20, 21],
+    back: [1, 2],
+    reasons: rk([1, 2, 3, 20, 21]),
+    analysis: 'x',
+    summary: 'x',
+    risk: 'x',
+  }
+  const r = verify(input, out)
+  assert.equal(r.ok, false)
+  assert.match(r.error, /池外补号/)
+  return r.error
+})
+check('快乐8 最多补 2 个池外号，超出报错', () => {
+  const input = { game: 'kl8', issue: '2026100', play: 6, pool: [1, 2, 3, 4, 5, 6], stage: 'final' }
+  const ok = verify(input, { picks: [1, 2, 3, 4, 5, 70], summary: 'x' })
+  assert.equal(ok.ok, true, ok.error)
+  assert.equal(ok.poolSlack.used.length, 1)
+  const bad = verify(input, { picks: [70, 71, 72, 4, 5, 6], summary: 'x' })
+  assert.equal(bad.ok, false)
+  return ok.poolSlack.note
+})
+check('双色球蓝球允许 1 个池外号', () => {
+  const input = { game: 'ssq', issue: '2026050', fuyun: false, pool: { red: [1, 2, 3, 4, 5, 6], blue: [1, 2, 3] } }
+  const out = { red: [1, 2, 3, 4, 5, 6], blue: 9, reasons: rk([1, 2, 3, 4, 5, 6]), analysis: 'x', summary: 'x', risk: 'x' }
+  const r = verify(input, out)
+  assert.equal(r.ok, true, r.error)
+  assert.equal(r.poolSlack.used[0].zone, 'blue')
+  return r.poolSlack.note
+})
+check('福彩3D 每位最多补 1 注池外号', () => {
+  const input = {
+    game: 'fc3d',
+    issue: '2026001',
+    pool: { straight: ['012', '111', '222'], group: ['012', '345'], group3: ['001'] },
+  }
+  const out = {
+    straight: ['012', '111', '777'],
+    group: ['012', '345'],
+    group3: ['001'],
+    reasons: rk(['012', '111', '777', '345', '001']),
+    analysis: 'x',
+    summary: 'x',
+    risk: 'x',
+  }
+  const r = verify(input, out)
+  assert.equal(r.ok, true, r.error)
+  assert.equal(r.poolSlack.used.length, 1)
+  const bad = verify(input, {
+    ...out,
+    straight: ['012', '777', '888'],
+    reasons: rk(['012', '777', '888', '345', '001']),
+  })
+  assert.equal(bad.ok, false)
+  return r.poolSlack.note
+})
+check('applySlack：保持 AI 原顺序、池外号按额度截断', () => {
+  const r = applySlack([7, 1, 88, 2, 99, 3], [1, 2, 3, 4], 1, 4)
+  assert.deepEqual(r.picks, [7, 1, 2, 3])
+  assert.deepEqual(r.outOfPool, [7])
+  const r2 = applySlack([7, 1, 88, 2], [1, 2, 3, 4], 0, 4)
+  assert.deepEqual(r2.picks, [1, 2])
+  assert.deepEqual(r2.outOfPool, [])
+  return '额度外自动回退池内'
 })
 
 console.log('\n[D] 开奖后结算')

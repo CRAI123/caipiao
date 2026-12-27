@@ -48,6 +48,10 @@ export const KL8_PRIZES = {
 /** 快乐8 站内默认玩法：选六（推荐页、每日推送、复盘共用同一口径） */
 export const KL8_PLAY = 6
 
+// 快乐8 多轮分析结果的结构版本。站内 /api/ai-deep 与每日推送共用同一个值，
+// 只有版本一致才会复用服务端缓存；改动号码口径（如允许池外补号）时必须同步升级。
+export const KL8_RESULT_SCHEMA = 7
+
 export const KL8_PLAY_LABEL = {
   1: '选一',
   2: '选二',
